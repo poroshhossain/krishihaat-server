@@ -1,5 +1,11 @@
 import { Schema, model, type Model } from "mongoose";
 
+/**
+ * Better Auth's MongoDB adapter owns this collection and calls it `user`
+ * (singular). Application queries reuse that exact collection — there is no
+ * second `users` collection and no duplicate user records.
+ */
+
 /** The 64 districts of Bangladesh, used to validate `district`. */
 export const BD_DISTRICTS = [
   // Barishal division
@@ -103,7 +109,6 @@ const userSchema = new Schema<UserDoc>(
     email: {
       type: String,
       required: true,
-      unique: true,
       lowercase: true,
       trim: true,
     },
@@ -134,5 +139,9 @@ const userSchema = new Schema<UserDoc>(
     collection: "user",
   },
 );
+
+userSchema.index({ email: 1 }, { unique: true, name: "email_1" });
+userSchema.index({ role: 1, isVerified: 1 }, { name: "role_1_isVerified_1" });
+userSchema.index({ createdAt: -1 }, { name: "createdAt_-1" });
 
 export const User: Model<UserDoc> = model<UserDoc>("User", userSchema);

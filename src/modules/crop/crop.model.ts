@@ -25,7 +25,7 @@ export interface CropDoc {
 
 const cropSchema = new Schema<CropDoc>(
   {
-    name: { type: String, required: true, unique: true, trim: true },
+    name: { type: String, required: true, trim: true },
     category: {
       type: String,
       required: true,
@@ -42,5 +42,9 @@ const cropSchema = new Schema<CropDoc>(
   },
   { timestamps: true },
 );
+
+cropSchema.index({ name: 1 }, { unique: true, name: "name_1" });
+cropSchema.index({ category: 1, isActive: 1 }, { name: "category_1_isActive_1" });
+cropSchema.index({ isActive: 1, createdAt: -1 }, { name: "isActive_1_createdAt_-1" });
 
 export const Crop: Model<CropDoc> = model<CropDoc>("Crop", cropSchema);

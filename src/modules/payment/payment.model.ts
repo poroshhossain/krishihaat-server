@@ -1,4 +1,7 @@
 import { Schema, model, type Model, type Types } from "mongoose";
+import { finiteNumber } from "../../utils/validators.js";
+
+export const PAYMENT_CURRENCIES = ["BDT"] as const;
 
 export const PAYMENT_STATUSES = ["VALID", "FAILED", "CANCELLED"] as const;
 
@@ -29,10 +32,16 @@ const paymentSchema = new Schema<PaymentDoc>(
   {
     orderId: { type: Schema.Types.ObjectId, ref: "Order", required: true },
     batchId: { type: Schema.Types.ObjectId, ref: "Batch", required: true },
-    tranId: { type: String, required: true, unique: true, trim: true },
+    tranId: { type: String, required: true, trim: true },
     valId: { type: String, trim: true },
-    amount: { type: Number, required: true, min: 0 },
-    currency: { type: String, default: "BDT", trim: true },
+    amount: { type: Number, required: true, min: 0, validate: finiteNumber },
+    currency: {
+      type: String,
+      required: true,
+      enum: [...PAYMENT_CURRENCIES],
+      default: "BDT",
+      trim: true,
+    },
     status: {
       type: String,
       enum: [...PAYMENT_STATUSES],
@@ -45,5 +54,12 @@ const paymentSchema = new Schema<PaymentDoc>(
   },
   { timestamps: true },
 );
+
+paymentSchema.index({ tranId: 1 }, { unique: true, name: "tranId_1" });
+paymentSchema.index({ orderId: 1 }, { name: "orderId_1" });
+paymentSchema.index({ batchId: 1, status: 1 }, { name: "batchId_1_status_1" });
+paymentSchema.index({ cropName: 1, createdAt: -1 }, { name: "cropName_1_createdAt_-1" });
+paymentSchema.index({ status: 1, createdAt: -1 }, { name: "status_1_createdAt_-1" });
+paymentSchema.index({ createdAt: -1 }, { name: "createdAt_-1" });
 
 export const Payment: Model<PaymentDoc> = model<PaymentDoc>("Payment", paymentSchema);

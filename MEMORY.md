@@ -112,4 +112,4 @@ BetterAuth's MongoDB adapter stores users in its own **`user`** collection and a
 
 ## AI module (decision, Phase 5)
 
-The `/api/ai` feature must call Google Gemini directly and return the result **without persisting it**. `src/modules/ai/ai.model.ts` currently defines an `aiinsights` collection — this is a sixth collection and will be removed in Phase 5 to keep exactly the five business collections above.
+The `/api/ai` feature must call Google Gemini directly and return the result **without persisting it**. The former `src/modules/ai/ai.model.ts` (`aiinsights`, a sixth collection) has been removed; `ai.service.ts` no longer persists data. Exactly the five business collections above remain.

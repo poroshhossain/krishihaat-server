@@ -1,4 +1,5 @@
 import { Schema, model, type Model, type Types } from "mongoose";
+import { finiteNumber } from "../../utils/validators.js";
 
 export const ORDER_STATUSES = [
   "pending",
@@ -46,22 +47,28 @@ const orderSchema = new Schema<OrderDoc>(
   {
     batchId: { type: Schema.Types.ObjectId, ref: "Batch", required: true },
     // Mixed snapshot fields copied from the batch at order time.
-    batchTitle: { type: Schema.Types.Mixed },
-    cropName: { type: Schema.Types.Mixed },
+    batchTitle: { type: Schema.Types.Mixed, required: true },
+    cropName: { type: Schema.Types.Mixed, required: true },
     image: { type: Schema.Types.Mixed },
-    harvestDate: { type: Schema.Types.Mixed },
-    operatorEmail: { type: String, trim: true },
-    farmName: { type: String, trim: true },
+    harvestDate: { type: Schema.Types.Mixed, required: true },
+    operatorEmail: { type: String, required: true, trim: true },
+    farmName: { type: String, required: true, trim: true },
     buyerName: { type: String, required: true, trim: true },
     buyerEmail: { type: String, required: true, trim: true },
     buyerPhone: { type: String, trim: true },
     deliveryAddress: { type: String, trim: true },
     deliveryDistrict: { type: String, trim: true },
-    quantityKg: { type: Number, required: true, min: 0 },
-    pricePerKg: { type: Number, required: true, min: 0 },
-    deliveryCharge: { type: Number, required: true, min: 0, default: 0 },
+    quantityKg: { type: Number, required: true, min: 0, validate: finiteNumber },
+    pricePerKg: { type: Number, required: true, min: 0, validate: finiteNumber },
+    deliveryCharge: {
+      type: Number,
+      required: true,
+      min: 0,
+      default: 0,
+      validate: finiteNumber,
+    },
     // quantityKg x pricePerKg + deliveryCharge, calculated on the server.
-    totalAmount: { type: Number, required: true, min: 0 },
+    totalAmount: { type: Number, required: true, min: 0, validate: finiteNumber },
     status: {
       type: String,
       enum: [...ORDER_STATUSES],
@@ -73,7 +80,7 @@ const orderSchema = new Schema<OrderDoc>(
       default: "unpaid",
     },
     // Unique transaction ID sent to SSLCommerz.
-    tranId: { type: String, required: true, unique: true, trim: true },
+    tranId: { type: String, required: true, trim: true },
   },
   { timestamps: true },
 );
@@ -84,5 +91,12 @@ orderSchema.pre("validate", function () {
     this.totalAmount = this.quantityKg * this.pricePerKg + (this.deliveryCharge ?? 0);
   }
 });
+
+orderSchema.index({ tranId: 1 }, { unique: true, name: "tranId_1" });
+orderSchema.index({ batchId: 1, status: 1 }, { name: "batchId_1_status_1" });
+orderSchema.index({ buyerEmail: 1, createdAt: -1 }, { name: "buyerEmail_1_createdAt_-1" });
+orderSchema.index({ operatorEmail: 1, createdAt: -1 }, { name: "operatorEmail_1_createdAt_-1" });
+orderSchema.index({ paymentStatus: 1, status: 1 }, { name: "paymentStatus_1_status_1" });
+orderSchema.index({ createdAt: -1 }, { name: "createdAt_-1" });
 
 export const Order: Model<OrderDoc> = model<OrderDoc>("Order", orderSchema);

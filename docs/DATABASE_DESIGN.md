@@ -15,7 +15,7 @@
 
 **Critical mapping note:** Better Auth's MongoDB adapter uses the singular `user` collection. The Mongoose `User` model maps to `collection: "user"`, so there is **one** user collection, not `users` + `user`. Auth-managed `session`, `account`, `verification`, and `jwks` collections are not business collections and are not counted.
 
-**Violation to fix:** `src/modules/ai/ai.model.ts` defines `AiInsight` → collection `aiinsights`, a sixth collection. It must be deleted in Phase 5 (decision D-03).
+**Resolved:** the former `src/modules/ai/ai.model.ts` (`aiinsights`, a sixth collection) has been deleted. `ai.service.ts` no longer persists anything (decision D-03). The five Mongoose models are the only application models.
 
 ## 2. Relationship map
 
@@ -240,7 +240,11 @@ These are designs only; no aggregation code is implemented in this phase.
 
 ## 10. Migration, seeding, and operational notes
 
-- Mongoose `pre("validate")` hooks currently set `availableKg = totalKg` and recompute `totalAmount`; these are client-independent invariants and should be retained.
+- Mongoose `pre("validate")` hooks currently set `availableKg = totalKg` and recompute `totalAmount`; these are client-independent invariants and are retained.
+- Indexes are declared explicitly with `schema.index({...}, { name })` rather than inline `unique: true`, so index names match this document exactly and Mongoose does not emit duplicate-index warnings.
+- Numeric fields reject `NaN`/`Infinity` through `src/utils/validators.ts`; `availableKg` additionally validates `≤ totalKg`.
+- `payments.currency` is an enum restricted to `BDT`.
+- `src/database.test.ts` connects to a temporary MongoDB, asserts the exact collection set (`batches`, `crops`, `orders`, `payments`, `user`), verifies every index, and exercises validation, uniqueness, defaults and `populate()` references.
 - Admin bootstrap: create the account through Better Auth on the client, then set `role: "admin"` directly in the database or via an admin-only endpoint (A18). Do not ship credentials in source control.
 - Index creation should be explicit (`createIndexes`) rather than relying only on `autoIndex` in production.
 - No hardcoded credentials; all connection and integration settings stay in environment variables.

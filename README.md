@@ -65,18 +65,19 @@ Runtime dependencies (from `package.json`):
 
 Dev dependencies:
 
-| Package                  | Version    | Purpose                                        |
-| ------------------------ | ---------- | ---------------------------------------------- |
-| `typescript`             | `^6.0.3`   | Type checking / compilation to `dist/`         |
-| `tsx`                    | `^4.23.16` | Running and watching TypeScript in development |
-| `eslint`                 | `^10.17.0` | Linting                                        |
-| `typescript-eslint`      | `^8.76.0`  | TypeScript ESLint parser/rules                 |
-| `@eslint/js`             | `^10.0.1`  | Base JavaScript lint rules                     |
-| `eslint-config-prettier` | `^10.2.0`  | Disables formatting conflicts in ESLint        |
-| `prettier`               | `^3.10.3`  | Formatting                                     |
-| `@types/express`         | `^5.0.6`   | Express type definitions                       |
-| `@types/cors`            | `^2.8.19`  | CORS type definitions                          |
-| `@types/node`            | `^26.6.12` | Node.js type definitions                       |
+| Package                  | Version    | Purpose                                         |
+| ------------------------ | ---------- | ----------------------------------------------- |
+| `typescript`             | `^6.0.3`   | Type checking / compilation to `dist/`          |
+| `tsx`                    | `^4.23.16` | Running and watching TypeScript in development  |
+| `eslint`                 | `^10.17.0` | Linting                                         |
+| `typescript-eslint`      | `^8.76.0`  | TypeScript ESLint parser/rules                  |
+| `@eslint/js`             | `^10.0.1`  | Base JavaScript lint rules                      |
+| `eslint-config-prettier` | `^10.2.0`  | Disables formatting conflicts in ESLint         |
+| `prettier`               | `^3.10.3`  | Formatting                                      |
+| `mongodb-memory-server`  | `^12.0.0`  | Temporary MongoDB for database tests (dev only) |
+| `@types/express`         | `^5.0.6`   | Express type definitions                        |
+| `@types/cors`            | `^2.8.19`  | CORS type definitions                           |
+| `@types/node`            | `^26.6.12` | Node.js type definitions                        |
 
 TypeScript is pinned to 6.0.3 because `typescript-eslint` does not support the TypeScript 7 compiler API; strict mode is unchanged. `cookie-parser` is intentionally not installed: the backend verifies bearer JWTs, not cookies.
 
@@ -133,6 +134,20 @@ Environment variables (see `.env.example` for the full template):
 | `/api/health`   | Liveness check                |
 | `/health`       | Liveness check (legacy alias) |
 
+## Database layer
+
+Five Mongoose models, each inside its module:
+
+| Module    | Model     | Collection                                                     |
+| --------- | --------- | -------------------------------------------------------------- |
+| `user`    | `User`    | `user` (Better Auth's own collection — reused, not duplicated) |
+| `crop`    | `Crop`    | `crops`                                                        |
+| `batch`   | `Batch`   | `batches`                                                      |
+| `order`   | `Order`   | `orders`                                                       |
+| `payment` | `Payment` | `payments`                                                     |
+
+Enums, required fields, finite-number checks, explicit named indexes (including unique crop `name` and unique `tranId`), `ref` references, and timestamps are defined in the models. `availableKg` is clamped to `≤ totalKg` and defaults to `totalKg`; order `totalAmount` is always recomputed server-side. The former `aiinsights` model was deleted — AI insights are not persisted. See [DATABASE_DESIGN.md](./docs/DATABASE_DESIGN.md).
+
 ## Error responses
 
 All handled errors use the same shape so the client can rely on it:
@@ -158,7 +173,7 @@ npm run format:check # prettier --check .
 npm run format      # prettier --write .
 ```
 
-Current suite covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. No database is required for the test suite. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
+Current suite (48 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
 
 ## Phase status
 
@@ -213,6 +228,6 @@ Executed and passing in this repository:
 | `npm run dev`          | Started with a temporary MongoDB instance; `GET /api/health` returned `200 {"status":"ok"}` |
 | `npm run typecheck`    | Exit 0                                                                                      |
 | `npm run build`        | Exit 0; `dist/` contains no test files                                                      |
-| `npm test`             | 38 passed, 0 failed                                                                         |
+| `npm test`             | 48 passed, 0 failed (includes in-memory MongoDB schema/index tests)                         |
 | `npm run lint`         | Exit 0                                                                                      |
 | `npm run format:check` | All matched files formatted                                                                 |
