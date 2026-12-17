@@ -89,7 +89,7 @@ crops ──1────< batches               batches.cropId  -> crops._id
 | `category_1_isActive_1`   | `{ category: 1, isActive: 1 }`   | no     | Public catalog filtering  |
 | `isActive_1_createdAt_-1` | `{ isActive: 1, createdAt: -1 }` | no     | Default browse list       |
 
-**Delete semantics:** open question A12. Recommendation: disallow delete when batches reference the crop; otherwise deactivate via `isActive: false`.
+**Delete semantics (implemented):** `DELETE /api/crops/:id` is rejected with `409 CONFLICT` when any batch references the crop; otherwise admins may hard-delete it. Deactivation via `isActive: false` is available through `PATCH`. New batches reject inactive crops.
 
 ## 5. Schema: `batches`
 

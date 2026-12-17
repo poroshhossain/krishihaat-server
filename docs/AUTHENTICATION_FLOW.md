@@ -105,4 +105,4 @@ Ownership is enforced as a **query filter** (`Order.find({ buyerEmail })`, `Batc
 
 `src/validation.test.ts` asserts privileged fields are rejected by strict schemas. `src/app.test.ts` checks protected routes return 401 while public catalog/health reads stay open. `src/database.test.ts` asserts ownership-scoped queries isolate operators and buyers.
 
-Full suite: 67 tests passing (see README for the current count).
+Full suite: 83 tests passing (see README for the current count).

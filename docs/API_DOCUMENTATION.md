@@ -63,13 +63,15 @@
 - `GET /api/users` — admin; filters `role`, `isVerified`, `district`, pagination.
 - `PATCH /api/users/:id/verify` — admin; body `{ "isVerified": true }` only; un-verifying is **[ASSUMPTION]**.
 
-### 3.2 Crops (`src/modules/crop`)
+### 3.2 Crops (`src/modules/crop`) — implemented
 
-- `GET /api/crops` — filters `category`, `isActive`, `search`; pagination.
-- `GET /api/crops/:id`.
-- `POST /api/crops` — body: `name`, `category`, optional `image`, `season`, `description`, `isActive`. Unique name → 409.
-- `PATCH /api/crops/:id` — partial; admin only.
-- `DELETE /api/crops/:id` — admin only; reject if referenced by batches unless a safe policy is chosen (A12).
+- `GET /api/crops` — public; returns only `isActive: true` crops. An optional Bearer token enables admin mode: admins see all crops and may pass `?category=<enum>` and `?isActive=true|false`. Invalid query → `422`.
+- `GET /api/crops/:id` — public for active crops; inactive crops return `404` unless the caller is an admin. Malformed id → `400`, missing → `404`.
+- `POST /api/crops` — admin only. Body (strict Zod): `name` (required, unique), `category` (one of the six enums), optional `image` (valid URL), `season`, `description`, `isActive`. Created → `201`; duplicate name → `409`; invalid body → `422`; unauthenticated → `401`; wrong role → `403`.
+- `PATCH /api/crops/:id` — admin only; partial update including `isActive` for activation/deactivation. Same validation and error codes as create; missing crop → `404`.
+- `DELETE /api/crops/:id` — admin only; deletes unused crops (`200`). A crop referenced by any batch returns `409 CONFLICT`; missing crop → `404`.
+
+Inactive crops are also rejected when creating a new batch (`409`). All failures use the centralized error handler.
 
 ### 3.3 Batches (`src/modules/batch`)
 

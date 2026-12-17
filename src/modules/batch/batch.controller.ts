@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { ConflictError } from "../../errors/AppError.js";
 import { batchService } from "./batch.service.js";
 import { Crop } from "../crop/crop.model.js";
 
@@ -7,6 +8,9 @@ export const batchController = {
     // Crop snapshot and operator identity are server-controlled.
     const crop = await Crop.findById(req.body.cropId).exec();
     if (!crop) return res.status(404).json({ message: "Crop not found" });
+    if (!crop.isActive) {
+      throw new ConflictError("Inactive crops cannot be used for new batches");
+    }
 
     const batch = await batchService.create({
       ...req.body,

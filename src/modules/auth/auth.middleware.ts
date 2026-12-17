@@ -18,6 +18,8 @@ export interface AuthUserRecord {
 export interface AuthMiddlewares {
   verifyToken: RequestHandler;
   verifyUser: RequestHandler;
+  /** Authenticate only when a Bearer header is present; public otherwise. */
+  optionalAuth: RequestHandler;
   verifyOperator: RequestHandler;
   verifyOperatorOrAdmin: RequestHandler;
   verifyAdmin: RequestHandler;
@@ -91,6 +93,20 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
     },
   );
 
+  const optionalAuth: RequestHandler = (req: Request, res: Response, next: NextFunction): void => {
+    if (!req.headers.authorization) {
+      next();
+      return;
+    }
+    verifyToken(req, res, (error?: unknown) => {
+      if (error) {
+        next(error);
+        return;
+      }
+      verifyUser(req, res, next);
+    });
+  };
+
   const verifyOperator: RequestHandler = (
     req: Request,
     _res: Response,
@@ -142,6 +158,7 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
   return {
     verifyToken,
     verifyUser,
+    optionalAuth,
     verifyOperator,
     verifyOperatorOrAdmin,
     verifyAdmin,
@@ -150,5 +167,11 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
 
 const middlewares = createAuthMiddlewares();
 
-export const { verifyToken, verifyUser, verifyOperator, verifyOperatorOrAdmin, verifyAdmin } =
-  middlewares;
+export const {
+  verifyToken,
+  verifyUser,
+  optionalAuth,
+  verifyOperator,
+  verifyOperatorOrAdmin,
+  verifyAdmin,
+} = middlewares;
