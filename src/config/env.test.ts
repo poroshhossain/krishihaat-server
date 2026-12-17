@@ -18,7 +18,11 @@ describe("loadConfig", () => {
     assert.equal(config.isProduction, false);
     assert.equal(config.clientUrl, "http://localhost:3000");
     assert.equal(config.corsOrigin, config.clientUrl);
-    assert.equal(config.jwt.expiresIn, "7d");
+    assert.equal(config.auth.baseUrl, "http://localhost:3000");
+    assert.equal(config.auth.jwksUrl, "http://localhost:3000/api/auth/jwks");
+    assert.equal(config.auth.issuer, "http://localhost:3000");
+    assert.equal(config.auth.audience, "http://localhost:3000");
+    assert.deepEqual(config.auth.algorithms, ["EdDSA"]);
     assert.equal(config.sslCommerz.isSandbox, true);
     assert.equal(config.sslCommerz.baseUrl, "https://sandbox.sslcommerz.com");
     assert.equal(config.gemini.model, "gemini-2.0-flash");
@@ -49,8 +53,11 @@ describe("loadConfig", () => {
       PORT: "8080",
       NODE_ENV: "production",
       CORS_ORIGIN: "https://client.example",
-      JWT_SECRET: "secret",
-      JWT_EXPIRES_IN: "1d",
+      AUTH_BASE_URL: "https://auth.example",
+      AUTH_JWKS_URL: "https://auth.example/custom/jwks",
+      AUTH_JWT_ISSUER: "https://issuer.example",
+      AUTH_JWT_AUDIENCE: "https://audience.example",
+      AUTH_JWT_ALGORITHMS: "EdDSA, ES256",
       SSLCOMMERZ_BASE_URL: "https://custom.example",
       GEMINI_API_KEY: "key",
       GEMINI_MODEL: "gemini-2.5-flash",
@@ -58,8 +65,10 @@ describe("loadConfig", () => {
     assert.equal(config.port, 8080);
     assert.equal(config.isProduction, true);
     assert.equal(config.corsOrigin, "https://client.example");
-    assert.equal(config.jwt.secret, "secret");
-    assert.equal(config.jwt.expiresIn, "1d");
+    assert.equal(config.auth.jwksUrl, "https://auth.example/custom/jwks");
+    assert.equal(config.auth.issuer, "https://issuer.example");
+    assert.equal(config.auth.audience, "https://audience.example");
+    assert.deepEqual(config.auth.algorithms, ["EdDSA", "ES256"]);
     assert.equal(config.sslCommerz.baseUrl, "https://custom.example");
     assert.equal(config.gemini.apiKey, "key");
     assert.equal(config.gemini.model, "gemini-2.5-flash");

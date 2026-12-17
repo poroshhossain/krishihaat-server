@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { after, before, describe, it } from "node:test";
 import { MongoMemoryServer } from "mongodb-memory-server";
+import { batchService } from "./modules/batch/batch.service.js";
 import { Batch } from "./modules/batch/batch.model.js";
 import { Crop, CROP_CATEGORIES } from "./modules/crop/crop.model.js";
+import { orderService } from "./modules/order/order.service.js";
 import { Order } from "./modules/order/order.model.js";
 import { Payment, PAYMENT_CURRENCIES } from "./modules/payment/payment.model.js";
 import { User, BD_DISTRICTS } from "./modules/user/user.model.js";
@@ -240,6 +242,74 @@ describe("schema validation", () => {
 
     const populated = await Order.findById(order._id).populate("batchId");
     assert.equal((populated?.batchId as unknown as { title: string }).title, batch.title);
+  });
+
+  it("scopes operator mutations and buyer reads", async () => {
+    const crop = await Crop.create({ name: `Scope-${tag()}`, category: "Fruit" });
+    const batchData = {
+      cropId: crop._id,
+      cropName: crop.name,
+      category: crop.category,
+      title: "Owned batch",
+      district: "Dhaka",
+      harvestDate: new Date("2026-10-01T00:00:00.000Z"),
+      totalKg: 100,
+      pricePerKg: 10,
+      minOrderKg: 1,
+      deliveryCharge: 0,
+      operatorName: "Owner",
+      operatorEmail: "owner@example.com",
+      farmName: "Owner Farm",
+    };
+    const batch = await Batch.create(batchData);
+
+    const foreignUpdate = await batchService.updateForOperator(
+      batch._id.toString(),
+      { title: "Hacked" },
+      "other@example.com",
+    );
+    assert.equal(foreignUpdate, null);
+    const ownUpdate = await batchService.updateForOperator(
+      batch._id.toString(),
+      { title: "Updated" },
+      "owner@example.com",
+    );
+    assert.equal(ownUpdate?.title, "Updated");
+    assert.equal((await batchService.findByOperator("other@example.com")).length, 0);
+
+    const orderBase = {
+      batchId: batch._id,
+      batchTitle: batch.title,
+      cropName: batch.cropName,
+      harvestDate: batch.harvestDate,
+      operatorEmail: batch.operatorEmail,
+      farmName: batch.farmName,
+      quantityKg: 5,
+      pricePerKg: 10,
+      deliveryCharge: 0,
+    };
+    const orderA = await Order.create({
+      ...orderBase,
+      buyerName: "Buyer A",
+      buyerEmail: "buyer-a@example.com",
+      tranId: `KH-${tag()}-a`,
+    });
+    const orderB = await Order.create({
+      ...orderBase,
+      buyerName: "Buyer B",
+      buyerEmail: "buyer-b@example.com",
+      tranId: `KH-${tag()}-b`,
+    });
+
+    assert.deepEqual(
+      (await orderService.findByBuyer("buyer-a@example.com")).map((order) => order.tranId),
+      [orderA.tranId],
+    );
+    assert.equal(
+      await orderService.findByIdForBuyer(orderB._id.toString(), "buyer-a@example.com"),
+      null,
+    );
+    assert.equal((await orderService.findByOperator("owner@example.com")).length, 2);
   });
 
   it("validates payments and enforces unique tranIds", async () => {

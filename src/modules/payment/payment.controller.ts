@@ -1,5 +1,17 @@
-import { type Request, type Response } from "express";
+import type { Request, Response } from "express";
 import { paymentService } from "./payment.service.js";
+
+const scopeFor = (req: Request) => {
+  const email = req.auth?.email ?? "";
+  switch (req.auth?.role) {
+    case "user":
+      return paymentService.findByBuyer(email);
+    case "operator":
+      return paymentService.findByOperator(email);
+    default:
+      return paymentService.findAll();
+  }
+};
 
 export const paymentController = {
   async create(req: Request, res: Response): Promise<Response> {
@@ -7,14 +19,20 @@ export const paymentController = {
     return res.status(201).json(payment);
   },
 
-  async findAll(_req: Request, res: Response): Promise<Response> {
-    const payments = await paymentService.findAll();
-    return res.json(payments);
+  async findAll(req: Request, res: Response): Promise<Response> {
+    return res.json(await scopeFor(req));
   },
 
   async findById(req: Request, res: Response): Promise<Response> {
-    const payment = await paymentService.findById(String(req.params.id));
+    const id = String(req.params.id);
+    const payment =
+      req.auth?.role === "user"
+        ? await paymentService.findByIdForBuyer(id, req.auth.email)
+        : await paymentService.findById(id);
     if (!payment) return res.status(404).json({ message: "Payment not found" });
+    if (req.auth?.role === "operator" && payment.operatorEmail !== req.auth.email) {
+      return res.status(404).json({ message: "Payment not found" });
+    }
     return res.json(payment);
   },
 

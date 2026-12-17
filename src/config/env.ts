@@ -2,10 +2,14 @@ import "dotenv/config";
 import { z } from "zod";
 import { parseList } from "../utils/parseList.js";
 
-export interface JwtConfig {
-  /** Legacy HS256 secret; the confirmed design uses JWKS instead (Phase 2). */
-  secret?: string;
-  expiresIn: string;
+export interface AuthConfig {
+  /** Better Auth baseURL — also the default JWT issuer and audience. */
+  baseUrl: string;
+  /** Public JWKS endpoint exposed by the Better Auth JWT plugin. */
+  jwksUrl: string;
+  issuer: string;
+  audience: string;
+  algorithms: string[];
 }
 
 export interface SslCommerzConfig {
@@ -32,7 +36,7 @@ export interface AppConfig {
   clientUrl: string;
   corsOrigin: string;
   corsOrigins: string[];
-  jwt: JwtConfig;
+  auth: AuthConfig;
   sslCommerz: SslCommerzConfig;
   gemini: GeminiConfig;
 }
@@ -46,8 +50,11 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().optional(),
   CORS_ORIGINS: z.string().optional(),
   CLIENT_URL: z.string().default("http://localhost:3000"),
-  JWT_SECRET: z.string().optional(),
-  JWT_EXPIRES_IN: z.string().default("7d"),
+  AUTH_BASE_URL: z.string().optional(),
+  AUTH_JWKS_URL: z.string().optional(),
+  AUTH_JWT_ISSUER: z.string().optional(),
+  AUTH_JWT_AUDIENCE: z.string().optional(),
+  AUTH_JWT_ALGORITHMS: z.string().default("EdDSA"),
   SSLCOMMERZ_STORE_ID: z.string().optional(),
   SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
   SSLCOMMERZ_IS_SANDBOX: z.string().optional(),
@@ -79,6 +86,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
   const parsed = envSchema.parse(env);
   const corsOrigins = parseList(parsed.CORS_ORIGINS ?? parsed.CORS_ORIGIN ?? parsed.CLIENT_URL);
   const isSandbox = parseBoolean(parsed.SSLCOMMERZ_IS_SANDBOX, true);
+  const authBaseUrl = parsed.AUTH_BASE_URL ?? parsed.CLIENT_URL;
+  const configuredAlgorithms = parseList(parsed.AUTH_JWT_ALGORITHMS);
 
   return {
     nodeEnv: parsed.NODE_ENV,
@@ -88,9 +97,12 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     clientUrl: parsed.CLIENT_URL,
     corsOrigin: corsOrigins[0] ?? parsed.CLIENT_URL,
     corsOrigins: corsOrigins.length > 0 ? corsOrigins : [parsed.CLIENT_URL],
-    jwt: {
-      secret: parsed.JWT_SECRET,
-      expiresIn: parsed.JWT_EXPIRES_IN,
+    auth: {
+      baseUrl: authBaseUrl,
+      jwksUrl: parsed.AUTH_JWKS_URL ?? `${authBaseUrl.replace(/\/$/, "")}/api/auth/jwks`,
+      issuer: parsed.AUTH_JWT_ISSUER ?? authBaseUrl,
+      audience: parsed.AUTH_JWT_AUDIENCE ?? authBaseUrl,
+      algorithms: configuredAlgorithms.length > 0 ? configuredAlgorithms : ["EdDSA"],
     },
     sslCommerz: {
       storeId: parsed.SSLCOMMERZ_STORE_ID,

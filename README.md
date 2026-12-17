@@ -100,26 +100,33 @@ npm start
 
 Environment variables (see `.env.example` for the full template):
 
-| Variable                    | Example                                       | Description                                         |
-| --------------------------- | --------------------------------------------- | --------------------------------------------------- |
-| `PORT`                      | `5000`                                        | Port the API listens on                             |
-| `NODE_ENV`                  | `development`                                 | `production` hides internal error details           |
-| `MONGO_URI`                 | `mongodb://127.0.0.1:27017/krishihaat`        | MongoDB connection string (**required**)            |
-| `CORS_ORIGINS`              | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins             |
-| `CORS_ORIGIN`               | `http://localhost:3000`                       | Single-origin fallback (then `CLIENT_URL`)          |
-| `CLIENT_URL`                | `http://localhost:3000`                       | Base URL used for payment return URLs               |
-| `JWT_SECRET`                | `<long random secret>`                        | Legacy/unused: confirmed design uses JWKS (Phase 2) |
-| `JWT_EXPIRES_IN`            | `7d`                                          | JWT lifetime                                        |
-| `SSLCOMMERZ_STORE_ID`       | `<sandbox store id>`                          | SSLCommerz sandbox store ID (Phase 4)               |
-| `SSLCOMMERZ_STORE_PASSWORD` | `<sandbox password>`                          | SSLCommerz sandbox store password (Phase 4)         |
-| `SSLCOMMERZ_IS_SANDBOX`     | `true`                                        | Selects the sandbox API host                        |
-| `SSLCOMMERZ_BASE_URL`       | `https://sandbox.sslcommerz.com`              | Optional explicit gateway host                      |
-| `SSLCOMMERZ_SUCCESS_URL`    | `http://localhost:3000/payment/success`       | Payment success return URL                          |
-| `SSLCOMMERZ_FAIL_URL`       | `http://localhost:3000/payment/fail`          | Payment failure return URL                          |
-| `SSLCOMMERZ_CANCEL_URL`     | `http://localhost:3000/payment/cancel`        | Payment cancellation return URL                     |
-| `SSLCOMMERZ_IPN_URL`        | `https://host/api/payments/ipn`               | Optional IPN callback                               |
-| `GEMINI_API_KEY`            | `<gemini key>`                                | Google Gemini API key (Phase 5)                     |
-| `GEMINI_MODEL`              | `gemini-2.0-flash`                            | Gemini model name                                   |
+| Variable                    | Example                                       | Description                                           |
+| --------------------------- | --------------------------------------------- | ----------------------------------------------------- |
+| `PORT`                      | `5000`                                        | Port the API listens on                               |
+| `NODE_ENV`                  | `development`                                 | `production` hides internal error details             |
+| `MONGO_URI`                 | `mongodb://127.0.0.1:27017/krishihaat`        | MongoDB connection string (**required**)              |
+| `CORS_ORIGINS`              | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins               |
+| `CORS_ORIGIN`               | `http://localhost:3000`                       | Single-origin fallback (then `CLIENT_URL`)            |
+| `CLIENT_URL`                | `http://localhost:3000`                       | Base URL used for payment return URLs                 |
+| `AUTH_BASE_URL`             | `http://localhost:3000`                       | Better Auth baseURL (default iss/aud and JWKS source) |
+| `AUTH_JWKS_URL`             | `http://localhost:3000/api/auth/jwks`         | Optional override of the client's JWKS endpoint       |
+| `AUTH_JWT_ISSUER`           | `http://localhost:3000`                       | Expected JWT `iss`                                    |
+| `AUTH_JWT_AUDIENCE`         | `http://localhost:3000`                       | Expected JWT `aud`                                    |
+| `AUTH_JWT_ALGORITHMS`       | `EdDSA`                                       | Permitted signing algorithms                          |
+| `SSLCOMMERZ_STORE_ID`       | `<sandbox store id>`                          | SSLCommerz sandbox store ID (Phase 4)                 |
+| `SSLCOMMERZ_STORE_PASSWORD` | `<sandbox password>`                          | SSLCommerz sandbox store password (Phase 4)           |
+| `SSLCOMMERZ_IS_SANDBOX`     | `true`                                        | Selects the sandbox API host                          |
+| `SSLCOMMERZ_BASE_URL`       | `https://sandbox.sslcommerz.com`              | Optional explicit gateway host                        |
+| `SSLCOMMERZ_SUCCESS_URL`    | `http://localhost:3000/payment/success`       | Payment success return URL                            |
+| `SSLCOMMERZ_FAIL_URL`       | `http://localhost:3000/payment/fail`          | Payment failure return URL                            |
+| `SSLCOMMERZ_CANCEL_URL`     | `http://localhost:3000/payment/cancel`        | Payment cancellation return URL                       |
+| `SSLCOMMERZ_IPN_URL`        | `https://host/api/payments/ipn`               | Optional IPN callback                                 |
+| `GEMINI_API_KEY`            | `<gemini key>`                                | Google Gemini API key (Phase 5)                       |
+| `GEMINI_MODEL`              | `gemini-2.0-flash`                            | Gemini model name                                     |
+
+## Authentication & authorization
+
+The client (separate repo) issues a Better Auth JWT via `authClient.token()` and sends `Authorization: Bearer <JWT>`. The server verifies it against the client's published JWKS with `jose` (signature, `iss`, `aud`, `exp`, algorithm allowlist). Identity comes from the verified token; role and `isVerified` always come from the `user` collection. Middlewares: `verifyToken`, `verifyUser`, `verifyOperator`, `verifyOperatorOrAdmin`, `verifyAdmin`. Protected routes reject invalid tokens with `401` and wrong roles with `403`; operators cannot manage other operators' batches and buyers cannot read other buyers' orders. Exact client configuration: [docs/CLIENT_AUTH_CONFIG.md](./docs/CLIENT_AUTH_CONFIG.md).
 
 ## API Routes
 
@@ -173,7 +180,7 @@ npm run format:check # prettier --check .
 npm run format      # prettier --write .
 ```
 
-Current suite (48 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
+Current suite (67 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
 
 ## Phase status
 
@@ -228,6 +235,6 @@ Executed and passing in this repository:
 | `npm run dev`          | Started with a temporary MongoDB instance; `GET /api/health` returned `200 {"status":"ok"}` |
 | `npm run typecheck`    | Exit 0                                                                                      |
 | `npm run build`        | Exit 0; `dist/` contains no test files                                                      |
-| `npm test`             | 48 passed, 0 failed (includes in-memory MongoDB schema/index tests)                         |
+| `npm test`             | 67 passed, 0 failed (includes in-memory MongoDB and JWT/JWKS middleware tests)              |
 | `npm run lint`         | Exit 0                                                                                      |
 | `npm run format:check` | All matched files formatted                                                                 |

@@ -63,6 +63,21 @@ describe("app (HTTP level)", () => {
     });
   });
 
+  it("rejects unauthenticated access to protected routes with 401", async () => {
+    const requests = [
+      fetch(`${baseUrl}/api/users/me`),
+      fetch(`${baseUrl}/api/orders`),
+      fetch(`${baseUrl}/api/payments`),
+      fetch(`${baseUrl}/api/batches/mine`),
+      fetch(`${baseUrl}/api/crops`, { method: "POST" }),
+    ];
+    for (const response of await Promise.all(requests)) {
+      assert.equal(response.status, 401);
+      const body = (await response.json()) as { code: string };
+      assert.equal(body.code, "UNAUTHORIZED");
+    }
+  });
+
   it("maps malformed JSON to 400 instead of 500", async () => {
     const response = await fetch(`${baseUrl}/api/crops`, {
       method: "POST",

@@ -9,7 +9,7 @@
 | ----- | ---------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------- |
 | 0     | Assignment 10 discovery + architecture docs                | **Complete (blocked on A1)** | Owner provides Assignment 10; docs revised against it. A2/A6/A7 already resolved |
 | 1     | Foundation (env, errors, validation, error mapping, tests) | **Complete**                 | Already verified: build + 64 tests green                                         |
-| 2     | Authentication & RBAC                                      | Not started                  | A3/A4 confirmed from client config; JWKS config exists; auth tests green         |
+| 2     | Authentication & RBAC                                      | **Complete**                 | JWKS verification, RBAC and ownership guards implemented and tested              |
 | 3     | Domain correctness (users, crops, batches, orders)         | Not started                  | A5/A11/A12/A14/A16/A17/A18 answered; RBAC green                                  |
 | 4     | Payment (SSLCommerz, idempotency, atomic stock)            | Not started                  | A8/A9/A10/A15 answered; replica set confirmed available                          |
 | 5     | AI (stateless Gemini)                                      | Not started                  | A13 answered; `ai.model.ts` removed                                              |

@@ -34,6 +34,9 @@ Therefore **this analysis cannot claim to be based on the complete Assignment 10
 | A2  | JWT verification uses **Better Auth default JWKS / EdDSA** (not shared-secret HS256)    | **Resolved**                                             |
 | A6  | `availableKg` is deducted **only on validated payment** (no order-time reservation)     | **Resolved**                                             |
 | A7  | MongoDB runs as a **replica set / Atlas**, so multi-document transactions are available | **Resolved**                                             |
+| A3  | JWT supplies identity (`sub`, `email`); role/`isVerified` always read from DB           | **Resolved**                                             |
+| A4  | Frontend sends `Authorization: Bearer <JWT>`; server verifies via JWKS                  | **Resolved**                                             |
+| A18 | Admin verifies operators via `PATCH /api/users/:id/verify` (admin-only)                 | **Resolved**                                             |
 
 Phase 1's `JWT_SECRET` env var is now known to be wrong for the confirmed strategy and must be replaced with JWKS settings in Phase 2 (see `AUTHENTICATION_FLOW.md` §2).
 

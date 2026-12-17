@@ -1,143 +1,108 @@
-# KrishiHaat Server — Authentication & Authorization Design
+# KrishiHaat Server — Authentication & Authorization
 
-> **Status:** Design proposal. No authentication code was added in this phase.
-> **Decision resolved (A2):** The owner confirmed **Better Auth default JWKS / EdDSA**. Phase 1's `JWT_SECRET` env var is therefore incorrect for this strategy and must be replaced in Phase 2 (§2). A3 (claims/role authority) and A4 (Bearer transport) still need client-config confirmation; A1 (Assignment 10 document) is still pending.
+> **Status:** Implemented. `verifyToken`, `verifyUser`, `verifyOperator`, `verifyOperatorOrAdmin` and `verifyAdmin` are in `src/modules/auth/`.
+> The exact client-side Better Auth configuration is documented in [CLIENT_AUTH_CONFIG.md](./CLIENT_AUTH_CONFIG.md). No shared JWT secret is used.
 
 ## 1. Division of responsibility
 
-| Concern                                                                                                                        | Owner                                                                      |
-| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Signup, login, sessions, password handling                                                                                     | `krishihaat-client` via Better Auth + MongoDB adapter                      |
-| User document in `user` collection incl. `additionalFields` (`role`, `phone`, `district`, `address`, `farmName`, `isVerified`) | Better Auth adapter on the client                                          |
-| JWT issuance                                                                                                                   | Client's Better Auth JWT plugin (`authClient.token()` → `/api/auth/token`) |
-| JWKS publication                                                                                                               | Client's Better Auth (`/api/auth/jwks`)                                    |
-| JWT verification, role/ownership enforcement                                                                                   | **`krishihaat-server`** (this repository)                                  |
-| Admin bootstrap and operator verification                                                                                      | Client UI + server admin endpoints (A18)                                   |
+| Concern                                                                                                                                | Owner                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Signup, login, sessions, password handling                                                                                             | `krishihaat-client` via Better Auth + MongoDB adapter           |
+| User document in the singular `user` collection (`additionalFields`: `role`, `phone`, `district`, `address`, `farmName`, `isVerified`) | Better Auth adapter on the client                               |
+| JWT issuance                                                                                                                           | Client's Better Auth JWT plugin (`authClient.token()`)          |
+| JWKS publication                                                                                                                       | Client's Better Auth (`/api/auth/jwks`)                         |
+| JWT verification, role/ownership enforcement                                                                                           | **`krishihaat-server`**                                         |
+| Admin bootstrap and operator verification                                                                                              | Client UI + server admin endpoint `PATCH /api/users/:id/verify` |
 
-The backend never creates sessions and never handles passwords. It verifies a token and then authorizes the request.
+## 2. Verified signing configuration
 
-## 2. Critical decision: JWKS vs shared secret
+Verified from the official Better Auth JWT-plugin documentation:
 
-**Documented Better Auth behaviour (official docs):**
-
-- `jwt()` plugin signs tokens with a locally managed key pair; default algorithm **EdDSA / Ed25519**, alternatives ES256, RSA256, PS256, etc.
-- Public keys are published at `<client baseURL>/api/auth/jwks`; tokens carry `kid` in the header.
-- Verifiers use `jose` `createRemoteJWKSet(new URL("<baseURL>/api/auth/jwks"))` + `jwtVerify(token, JWKS, { issuer, audience })`.
+- `jwt()` signs tokens with a locally managed key pair; **default `EdDSA` / Ed25519**.
+- JWKS is published at `{baseURL}/api/auth/jwks`; the token header carries `kid`.
 - `iss` and `aud` default to the Better Auth `baseURL`; default expiry is **15 minutes**.
-- By default the **entire user object** is placed in the payload; `definePayload` can narrow it.
-- The plugin adds an auth-managed `jwks` collection (not a business collection).
-- HS256 symmetric signing appears in a recent upstream PR; it is **not the documented default** and disables JWKS publication.
+- `sub` is the user id; `email` is present in the default payload (and is included explicitly via `definePayload` in the required client config).
+- The plugin adds an auth-managed `jwks` collection — not one of the five business collections.
+- Session cookie-cache JWTs (HS256) are a different mechanism and are **not** accepted here.
 
-**Implication for this repo (confirmed):** `JWT_SECRET` in `.env.example` and `config.jwt.secret` are wrong for the chosen strategy. Replacement env vars (to be applied in Phase 2):
-
-```
-AUTH_JWKS_URL=https://<client-host>/api/auth/jwks
-AUTH_JWT_ISSUER=https://<client-host>
-AUTH_JWT_AUDIENCE=https://<client-host>
-AUTH_JWT_ALGORITHMS=EdDSA
-AUTH_JWT_CACHE_MAX_AGE=3600
-```
-
-If instead the client is confirmed to use a shared-secret HS256 setup, then keep `JWT_SECRET` and verify with `jose` using an imported symmetric key — **never** with a homemade `jsonwebtoken` default that ignores `iss`/`aud`/`alg`.
-
-**Still to confirm with the client repo:** the exact `AUTH_JWKS_URL`, issuer/audience values, JWT expiry, and whether `definePayload` narrows the user object (A3). No shared symmetric secret will be used.
-
-## 3. End-to-end flow
+Backend environment (replaces the old `JWT_SECRET`):
 
 ```
-Browser                krishihaat-client (Better Auth)        krishihaat-server
-   |  login / register ------------> |
-   |  user doc in `user` collection (role default "user")
-   |  authClient.token() ----------> |  -> JWT (kid, iss, aud, exp, sub, [role?])
-   |  REST call + Bearer JWT ------------------------------->  |
-   |                                                        | 1. parse Authorization header
-   |                                                        | 2. verify signature via JWKS (cached by kid)
-   |                                                        |    + issuer/audience/exp/alg allowlist
-   |                                                        | 3. read user by sub from DB
-   |                                                        | 4. attach req.auth { userId, email, role, isVerified }
-   |                                                        | 5. authorize(...roles) + ownership checks
-   |                                                        | 6. controller/service
-   |  <------------------------------ JSON response -------  |
+AUTH_BASE_URL=http://localhost:3000
+AUTH_JWKS_URL=http://localhost:3000/api/auth/jwks   # optional override
+AUTH_JWT_ISSUER=http://localhost:3000                # optional override
+AUTH_JWT_AUDIENCE=http://localhost:3000              # optional override
+AUTH_JWT_ALGORITHMS=EdDSA                            # algorithm allowlist
 ```
 
-## 4. Verification middleware design (`src/middlewares/authenticate.ts`, Phase 2)
+`jose` verifies signature, `iss`, `aud`, `exp` and the algorithm allowlist in one `jwtVerify()` call using `createRemoteJWKSet`, which caches keys and refetches on an unknown `kid`.
 
-1. Require `Authorization: Bearer <token>`; missing/malformed → `401 UNAUTHORIZED`.
-2. Verify with `jose`:
-   - key set from `AUTH_JWKS_URL` via `createRemoteJWKSet` (cache; refetch on unknown `kid`);
-   - `issuer: AUTH_JWT_ISSUER`, `audience: AUTH_JWT_AUDIENCE`, `algorithms: [EdDSA]` (or confirmed alternative);
-   - require claims `sub`, `iss`, `aud`, `exp`; small clock tolerance.
-   - never accept `alg: none`, never decode-only.
-3. Extract identity from `sub` (user id) and `email` fallback; ignore any unverified fields.
-4. Load the user from the DB by `_id`:
-   - missing user → `401` (deleted/ disabled account);
-   - role and `isVerified` come from **the database**, not the token — this prevents stale privileges after an admin demotion and gives immediate revocation on role change (A3).
-5. Attach `req.auth` via TypeScript declaration merging in `src/types/express.d.ts`:
-   `{ userId: string, email: string, role: "user" | "operator" | "admin", isVerified: boolean }`.
-6. Any verification/key-fetch failure → `401`; unexpected infrastructure failure → `502/500` but never leak token contents.
+## 3. Request flow
 
-**Tradeoff:** a DB read per authenticated request. Acceptable for this scale; alternative is trusting a narrowly defined token payload (`id`, `email`, `role`) with stale-role risk. Decision needed (A3).
+```
+Browser -> client: authClient.token() -> JWT (kid, iss, aud, exp, sub, email)
+Browser -> server: Authorization: Bearer <JWT>
 
-## 5. Role-based authorization design
-
-### 5.1 `authorize(...allowedRoles)` middleware
-
-Used after `authenticate`:
-
-```ts
-router.post("/crops", authenticate, authorize("admin"), cropController.create);
-router.post("/batches", authenticate, authorize("operator"), batchController.create);
+verifyToken   : parse header, JWKS-verify, validate sub/email, store on res.locals
+verifyUser    : load user by verified email from the `user` collection,
+                attach SAFE req.auth { userId, name, email, role, isVerified, farmName }
+verifyOperator: role === "operator" && isVerified === true
+verifyAdmin   : role === "admin"
+controller    : server-controlled data + ownership-scoped service query
 ```
 
-It checks `req.auth.role` and returns `403 FORBIDDEN` on mismatch. The verified-operator rule is a service-level check as well (`role === "operator" && isVerified === true`) so a stale/unverified operator cannot bypass it by calling a different route.
+Invalid/missing token → `401 UNAUTHORIZED`. Valid token with wrong role → `403 FORBIDDEN`. Verified operator check is enforced before any batch mutation.
 
-### 5.2 Ownership checks (service layer, never controller-only)
+## 4. Implementation files
 
-| Resource         | `user`              | `operator`                                       | `admin`          |
-| ---------------- | ------------------- | ------------------------------------------------ | ---------------- |
-| Own profile      | read/update         | read/update                                      | read all         |
-| Crops            | read                | read                                             | full CRUD        |
-| Batches          | read open           | create/edit **own**                              | all              |
-| Orders           | create/read **own** | read orders on **own batches**                   | read all         |
-| Payments         | read **own**        | read related to own batches **[ASSUMPTION A20]** | read all         |
-| Verify operators | —                   | —                                                | yes              |
-| AI insights      | [ASSUMPTION A13]    | [ASSUMPTION A13]                                 | [ASSUMPTION A13] |
+| File                                  | Purpose                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/config/env.ts`                   | Validated `auth` config (JWKS URL, issuer, audience, algorithms)                      |
+| `src/modules/auth/auth.validation.ts` | Zod schema for verified claims (`sub`, `email`)                                       |
+| `src/modules/auth/auth.verifier.ts`   | `createTokenVerifier` using `jose` JWKS verification                                  |
+| `src/modules/auth/auth.middleware.ts` | `verifyToken`, `verifyUser`, `verifyOperator`, `verifyOperatorOrAdmin`, `verifyAdmin` |
+| `src/types/express.d.ts`              | `Request.auth` typing                                                                 |
+| `src/modules/*/*.route.ts`            | Guards applied to protected routes                                                    |
+| `src/modules/*/*.ownership.ts`        | Batch/order ownership middleware                                                      |
+| `src/modules/*/*.validation.ts`       | Strict body schemas excluding privileged fields                                       |
 
-Implementation rules:
+`req.auth` contains only identity and DB-authoritative authorization fields — never the token, secret, or arbitrary user document fields.
 
-- Ownership filters are part of the database query (e.g. `Order.find({ buyerEmail: req.auth.email })`), not post-filtering in memory.
-- Operators are identified by `operatorEmail` snapshot; if ObjectId references are added later (database design §2), switch to IDs consistently.
-- Admin-only mutations: crop CRUD, operator verification, cross-user reads, batch status overrides.
-- Role/`isVerified` are never accepted in request bodies; strict Zod schemas reject unknown keys.
+## 5. Role matrix
 
-## 6. Error responses
+| Resource                                   | `user`              | `operator`                                          | `admin`             |
+| ------------------------------------------ | ------------------- | --------------------------------------------------- | ------------------- |
+| Own profile (`/api/users/me`)              | read/update         | read/update                                         | read all            |
+| Verify operators (`/api/users/:id/verify`) | —                   | —                                                   | yes                 |
+| Crops                                      | read                | read                                                | full CRUD           |
+| Batches                                    | read                | create/manage **own**, only when verified           | manage all          |
+| Orders                                     | create/read **own** | read orders on **own batches**, update their status | read all            |
+| Payments                                   | read **own**        | read related to own batches                         | read all            |
+| AI insights                                | not yet implemented | not yet implemented                                 | not yet implemented |
 
-| Case                               | Status                      | `code`                    |
-| ---------------------------------- | --------------------------- | ------------------------- |
-| Missing/bearer malformed           | 401                         | `UNAUTHORIZED`            |
-| Invalid signature/exp/iss/aud/kid  | 401                         | `UNAUTHORIZED`            |
-| Valid token, user missing in DB    | 401                         | `UNAUTHORIZED`            |
-| Wrong role                         | 403                         | `FORBIDDEN`               |
-| Unverified operator creating batch | 403                         | `FORBIDDEN`               |
-| Accessing another user's record    | 404 or 403 **[ASSUMPTION]** | `NOT_FOUND` / `FORBIDDEN` |
+Ownership is enforced as a **query filter** (`Order.find({ buyerEmail })`, `Batch.findOneAndUpdate({ _id, operatorEmail })`) and additionally by `requireBatchOwnership` / `requireOrderOwnership` middleware. A failed ownership check yields `403` for mutation attempts and `404` for reads of another party's records.
 
-Recommendation: return `404` for other users' records to avoid existence disclosure; confirm with A14/A20.
+## 6. Security guarantees
 
-## 7. Security controls checklist
+- Email used for authorization comes **only from the signature-verified token**, then the user is loaded from the DB.
+- Role and `isVerified` come **only from the DB**, so demotion takes effect immediately and token role claims cannot escalate.
+- Strict Zod schemas reject `role`, `isVerified`, `email`, `buyerEmail`, prices, totals, `availableKg` and operator identity in request bodies.
+- A user cannot promote themselves: profile updates whitelist only `name`, `phone`, `district`, `address`, `farmName`, `image`; operator verification is admin-only and accepts only `{ isVerified: true }`.
+- Operators cannot manage another operator's batches; buyers cannot view another buyer's orders.
+- No token in query strings or logs; uniform `401`/`403` error payloads via the centralized error handler.
 
-- HTTPS only in production; never place tokens in query strings or logs.
-- Verify signature, `exp`, `iss`, `aud`, `alg`, and `kid`; cache JWKS and refresh on unknown `kid`.
-- DB-authoritative role/`isVerified` (A3).
-- Strict CORS to `CORS_ORIGIN`; no wildcard in production.
-- Strict Zod validation to block mass assignment.
-- No token/session/password data in error `details` or logs.
-- Rate limiting is unspecified (A19) — recommend on auth-adjacent and AI endpoints.
-- Reject tokens with unexpected `typ`/`azp` claims if the client also enables OAuth/MCP plugins (Better Auth docs warn about this).
+## 7. Tests
 
-## 8. Phase 2 acceptance criteria (not started)
+`src/modules/auth/auth.middleware.test.ts` generates a real Ed25519 key pair, publishes a local JWKS, signs valid/expired/wrong-issuer/wrong-audience/wrong-algorithm tokens, and asserts:
 
-1. Config replaced with JWKS URL + issuer/audience (EdDSA); exact client values confirmed.
-2. `authenticate` and `authorize` implemented with unit tests (valid token, expired token, wrong issuer, unknown kid, missing user, forbidden role).
-3. All non-public routes guarded; ownership tests for user/operator/admin.
-4. `.env.example` and README updated; no secret committed.
-5. Typecheck + full test suite green.
+- valid token accepted, missing/malformed/expired/wrong `iss`/`aud`/`alg` rejected with 401;
+- tokens without `email` rejected;
+- DB user missing → 401;
+- body/token role claims ignored in favour of DB role;
+- verified operator allowed, buyer and unverified operator rejected with 403;
+- admin guard and operator-or-admin guard behaviour;
+- unauthenticated guards → 401.
+
+`src/validation.test.ts` asserts privileged fields are rejected by strict schemas. `src/app.test.ts` checks protected routes return 401 while public catalog/health reads stay open. `src/database.test.ts` asserts ownership-scoped queries isolate operators and buyers.
+
+Full suite: 67 tests passing (see README for the current count).
