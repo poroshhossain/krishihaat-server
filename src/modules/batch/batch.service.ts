@@ -6,11 +6,11 @@ export const batchService = {
   },
 
   findAll(): Promise<BatchDoc[]> {
-    return Batch.find().populate("crop").exec();
+    return Batch.find().populate("cropId").exec();
   },
 
   findById(id: string): Promise<BatchDoc | null> {
-    return Batch.findById(id).populate("crop").exec();
+    return Batch.findById(id).populate("cropId").exec();
   },
 
   updateById(id: string, data: Partial<BatchDoc>): Promise<BatchDoc | null> {

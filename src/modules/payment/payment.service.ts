@@ -6,11 +6,11 @@ export const paymentService = {
   },
 
   findAll(): Promise<PaymentDoc[]> {
-    return Payment.find().populate("order").exec();
+    return Payment.find().populate("orderId").exec();
   },
 
   findById(id: string): Promise<PaymentDoc | null> {
-    return Payment.findById(id).populate("order").exec();
+    return Payment.findById(id).populate("orderId").exec();
   },
 
   updateById(

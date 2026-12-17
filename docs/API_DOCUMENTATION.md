@@ -1,0 +1,118 @@
+# KrishiHaat Server — REST API Documentation (Design)
+
+> **Status:** Proposed contract. No routes/controllers were changed in this phase.
+> Every endpoint below is **[PROPOSED]** unless it already exists in `src/routes/index.ts`; items marked **[ASSUMPTION]** require confirmation from Assignment 10 / the client repository (see `PROJECT_ANALYSIS.md`).
+
+## 1. Conventions
+
+- **Base URL:** `http://localhost:5000/api` (production URL in README TODO).
+- **Health:** `GET /health` → `{ "status": "ok" }`.
+- **Format:** JSON request/response bodies; `Content-Type: application/json`.
+- **Auth:** `Authorization: Bearer <Better Auth JWT>` on protected routes (A4).
+- **IDs:** 24-character hex MongoDB ObjectIds in paths.
+- **Dates:** ISO 8601 strings; amounts are numbers in BDT.
+- **Errors (Phase 1 baseline):**
+  `{ "message": string, "code": "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "VALIDATION_ERROR" | "PAYMENT_ERROR" | "INTERNAL_ERROR", "details"?: unknown }`
+- **Status codes:** 200 ok · 201 created · 400 bad input/cast · 401 unauthenticated · 403 forbidden · 404 missing · 409 duplicate/conflict/oversell · 422 schema validation · 500 unexpected · 502 payment gateway failure.
+- **Pagination [ASSUMPTION A14]:** `page` (default `1`), `limit` (default `20`, max `100`); list responses `{ items, page, limit, total }`. Existing controllers currently return raw arrays; aligning them with the client is a Phase 3 task.
+- **Validation:** every route uses a module `*.validation.ts` Zod schema; body/params/query are strictly whitelisted.
+
+## 2. Endpoint index
+
+| Method | Path | Auth | Roles | Purpose |
+|---|---|---|---|---|
+| GET | `/health` | public | — | Liveness |
+| GET | `/api/users/me` | yes | all | Own profile |
+| PATCH | `/api/users/me` | yes | all | Update own profile (no role/isVerified) |
+| GET | `/api/users` | yes | admin | List users / verification queue |
+| GET | `/api/users/:id` | yes | admin | User detail |
+| PATCH | `/api/users/:id/verify` | yes | admin | Set operator `isVerified: true` |
+| GET | `/api/crops` | public | — | Browse crops |
+| GET | `/api/crops/:id` | public | — | Crop detail |
+| POST | `/api/crops` | yes | admin | Create crop |
+| PATCH | `/api/crops/:id` | yes | admin | Update crop |
+| DELETE | `/api/crops/:id` | yes | admin | Delete/deactivate crop (A12) |
+| GET | `/api/batches` | public | — | Browse open harvests |
+| GET | `/api/batches/:id` | public | — | Batch detail |
+| POST | `/api/batches` | yes | verified operator | Create batch |
+| PATCH | `/api/batches/:id` | yes | owner operator / admin | Edit batch (never `availableKg`) |
+| PATCH | `/api/batches/:id/status` | yes | owner operator / admin | Status transition (A17) |
+| DELETE | `/api/batches/:id` | yes | owner operator / admin | Delete batch (A12) |
+| GET | `/api/orders` | yes | user (own) / operator (own batches) / admin (all) | List orders |
+| GET | `/api/orders/:id` | yes | owner / operator of batch / admin | Order detail |
+| POST | `/api/orders` | yes | user | Create pre-order (server-priced) |
+| PATCH | `/api/orders/:id/status` | yes | operator / admin | Status transition (A5) |
+| POST | `/api/payments/initiate` | yes | order owner | Create SSLCommerz session, return gateway URL |
+| POST | `/api/payments/success` | public (validated) | — | Browser success callback |
+| POST | `/api/payments/fail` | public (validated) | — | Browser fail callback |
+| POST | `/api/payments/cancel` | public (validated) | — | Browser cancel callback |
+| POST | `/api/payments/ipn` | public (validated) | — | Server-to-server notification |
+| GET | `/api/payments` | yes | admin (or owner via filter) | Payment history |
+| GET | `/api/payments/:id` | yes | admin / payer | Payment detail |
+| GET | `/api/payments/order/:orderId` | yes | admin / payer | Payments for an order |
+| POST | `/api/ai/insights` | yes | [ASSUMPTION A13] | Stateless Gemini insight |
+
+**Explicitly not proposed:** `PATCH /api/payments/:id`, `DELETE /api/payments/:id`, `DELETE /api/orders/:id` (payment records and financial history should be immutable until A12 is answered). The current generic payment/order CRUD controllers are placeholders to be replaced in Phase 4.
+
+## 3. Module specifications
+
+### 3.1 Users (`src/modules/user`)
+
+- `GET /api/users/me` → own `UserDoc` (minus nothing sensitive exists in the model; never return tokens).
+- `PATCH /api/users/me` — allowed: `name`, `phone`, `district`, `address`, `farmName`, `image`. Forbidden: `role`, `isVerified`, `email`, `emailVerified`. Updating `farmName` as a non-operator is **[ASSUMPTION]**.
+- `GET /api/users` — admin; filters `role`, `isVerified`, `district`, pagination.
+- `PATCH /api/users/:id/verify` — admin; body `{ "isVerified": true }` only; un-verifying is **[ASSUMPTION]**.
+
+### 3.2 Crops (`src/modules/crop`)
+
+- `GET /api/crops` — filters `category`, `isActive`, `search`; pagination.
+- `GET /api/crops/:id`.
+- `POST /api/crops` — body: `name`, `category`, optional `image`, `season`, `description`, `isActive`. Unique name → 409.
+- `PATCH /api/crops/:id` — partial; admin only.
+- `DELETE /api/crops/:id` — admin only; reject if referenced by batches unless a safe policy is chosen (A12).
+
+### 3.3 Batches (`src/modules/batch`)
+
+- `GET /api/batches` — filters `cropId`, `category`, `district`, `status`, `harvestFrom`, `harvestTo`; `status=open` is the default public view.
+- `GET /api/batches/:id`.
+- `POST /api/batches` — body: `cropId`, `title`, `description`, `image`, `district`, `harvestDate`, `totalKg`, `pricePerKg`, `minOrderKg`, `deliveryCharge`. Server copies crop and operator snapshots and sets `availableKg = totalKg`, `status = "open"`. Requires `role=operator && isVerified=true` and an active crop.
+- `PATCH /api/batches/:id` — allowed: `title`, `description`, `image`, `district`, `harvestDate`, `pricePerKg`, `minOrderKg`, `deliveryCharge`, `status`. Forbidden: `availableKg`, `totalKg`, `cropId`, operator snapshots **[ASSUMPTION: allow `totalKg` increase only?]**.
+- `PATCH /api/batches/:id/status` — explicit transitions `open → dispatched → delivered`, `open → cancelled` (A17).
+
+### 3.4 Orders (`src/modules/order`)
+
+- `POST /api/orders` — body: `{ batchId, quantityKg, buyerPhone?, deliveryAddress?, deliveryDistrict? }`.
+  - Server actions: fetch batch; require `status=open`, `harvestDate` not passed (A11), `quantityKg ≥ minOrderKg`; copy prices/snapshots/buyer identity; compute `totalAmount`; generate unique `tranId`; status `pending`, `paymentStatus: unpaid`.
+  - Response: order plus the information needed to call `POST /api/payments/initiate`.
+  - **No stock is deducted here** per `MEMORY.md` (A6).
+- `GET /api/orders` / `GET /api/orders/:id` — role-scoped as in the index; ownership enforced in the service, not just the controller.
+- `PATCH /api/orders/:id/status` — operator/admin; allowed transitions tied to the batch (A5).
+
+### 3.5 Payments (`src/modules/payment`)
+
+- `POST /api/payments/initiate` — body `{ orderId }`.
+  - Verify ownership, `paymentStatus: unpaid`, batch still open, enough `availableKg`, and re-read prices; call SSLCommerz **Create Session**; return `{ GatewayPageURL, sessionkey, tranId }`.
+- `POST /api/payments/success | fail | cancel` — browser callbacks; untrusted input. Always call the validation API, then run the idempotent handler. Respond with JSON or redirect per A15.
+- `POST /api/payments/ipn` — server-to-server; verify `verify_sign`/`verify_key`, then validation API, then the same idempotent handler.
+- `GET /api/payments` — admin; `GET /api/payments/:id`; `GET /api/payments/order/:orderId` — admin or payer.
+- Full lifecycle and atomicity: see `PAYMENT_FLOW.md`.
+
+### 3.6 AI (`src/modules/ai`)
+
+- `POST /api/ai/insights` — accepts a bounded prompt/topic, calls Google Gemini server-side with the API key from env, returns the generated text. **No database write** (D-03). Roles, prompt templates, and response shape are A13.
+
+## 4. Contract consistency with `krishihaat-client`
+
+- The client's API service must use the same base URL env var name and send `Authorization: Bearer <JWT>`; the token comes from Better Auth's `authClient.token()` (client repo responsibility).
+- Error handling on the client should key off `code`; field-level errors use `details`.
+- Callback URLs configured in env must match client routes exactly (success/fail/cancel).
+- No backend source is imported into the client; shared contracts are documented here, not shared via code.
+
+## 5. Open contract questions
+
+1. Confirm all endpoints against Assignment 10 (A1).
+2. Confirm list-response shape (`items/page/limit/total`) vs raw arrays (A14).
+3. Confirm dashboard/aggregation endpoints (operator revenue, admin analytics) — designs exist in `DATABASE_DESIGN.md` §9 but no routes are proposed until confirmed.
+4. Confirm whether `PATCH /api/users/:id/role` should exist (strongly recommend admin-only with audit) — A18.
+5. Confirm callback response format and exact paths (A15).
+6. Confirm whether operators can browse/buy batches from other operators (A20).

@@ -1,26 +1,74 @@
 import { Schema, model, type Model, type Types } from "mongoose";
 
+export const BATCH_STATUSES = [
+  "open",
+  "dispatched",
+  "delivered",
+  "cancelled",
+] as const;
+
+export type BatchStatus = (typeof BATCH_STATUSES)[number];
+
 export interface BatchDoc {
-  crop: Types.ObjectId;
-  farmer: string;
-  quantity: number;
-  unit: string;
-  harvestDate?: Date;
-  status: string;
+  // _id: ObjectId is generated automatically by MongoDB/Mongoose.
+  cropId: Types.ObjectId;
+  // Snapshot copied from the crop at creation time.
+  cropName: string;
+  category: string;
+  title: string;
+  description?: string;
+  image?: string;
+  district: string;
+  // Orders close on this date.
+  harvestDate: Date;
+  totalKg: number;
+  availableKg: number;
+  pricePerKg: number;
+  minOrderKg: number;
+  deliveryCharge: number;
+  status: BatchStatus;
+  // Copied from the logged-in operator.
+  operatorName: string;
+  operatorEmail: string;
+  farmName: string;
   createdAt: Date;
   updatedAt: Date;
 }
 
 const batchSchema = new Schema<BatchDoc>(
   {
-    crop: { type: Schema.Types.ObjectId, ref: "Crop", required: true },
-    farmer: { type: String, required: true, trim: true },
-    quantity: { type: Number, required: true, min: 0 },
-    unit: { type: String, default: "kg", trim: true },
-    harvestDate: { type: Date },
-    status: { type: String, default: "available", trim: true },
+    cropId: { type: Schema.Types.ObjectId, ref: "Crop", required: true },
+    cropName: { type: String, required: true, trim: true },
+    category: { type: String, required: true, trim: true },
+    title: { type: String, required: true, trim: true },
+    description: { type: String, trim: true },
+    image: { type: String, trim: true },
+    district: { type: String, required: true, trim: true },
+    harvestDate: { type: Date, required: true },
+    totalKg: { type: Number, required: true, min: 0 },
+    // Starts equal to totalKg; reduced after each validated payment.
+    availableKg: { type: Number, required: true, min: 0 },
+    pricePerKg: { type: Number, required: true, min: 0 },
+    minOrderKg: { type: Number, required: true, min: 0 },
+    // Flat delivery charge per order in BDT.
+    deliveryCharge: { type: Number, required: true, min: 0, default: 0 },
+    status: {
+      type: String,
+      enum: [...BATCH_STATUSES],
+      default: "open",
+    },
+    operatorName: { type: String, required: true, trim: true },
+    operatorEmail: { type: String, required: true, trim: true },
+    farmName: { type: String, required: true, trim: true },
   },
   { timestamps: true },
 );
+
+// A new batch always starts with all of its kg available.
+batchSchema.pre("validate", function () {
+  if (this.availableKg === undefined && this.totalKg !== undefined) {
+    this.availableKg = this.totalKg;
+  }
+});
 
 export const Batch: Model<BatchDoc> = model<BatchDoc>("Batch", batchSchema);

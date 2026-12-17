@@ -1,0 +1,187 @@
+# KrishiHaat (Server)
+
+## Project Name
+
+**KrishiHaat** — "krishi" (farming) + "haat" (market) — a Bangladesh-focused agricultural pre-order marketplace backend. This repository is the **Express + MongoDB API**; the frontend lives in the sibling `krishihaat-client` (Next.js) project.
+
+## Purpose
+
+KrishiHaat connects three stakeholders so that harvests can be sold **before they are picked**:
+
+- **Users (buyers)** browse upcoming harvests and pre-order a number of kilograms.
+- **Operators (verified farmers)** list one upcoming harvest of a crop as a *batch*, with kg capacity and price.
+- **Admins** manage the master crop list, verify operators, and oversee orders and payments.
+
+The API provides authentication (BetterAuth), role-aware data, order/payment tracking through SSLCommerz, and AI-powered insights.
+
+## Live URL
+
+> **TODO:** replace the placeholders below with the real deployed URL.
+
+- **Live API base URL:** `https://<your-deployed-host>/api`
+- **Health check:** `https://<your-deployed-host>/health`
+- **Local development:** `http://localhost:5000/api` (health: `http://localhost:5000/health`)
+
+## Admin Credentials
+
+> **TODO:** replace with the credentials of the seeded admin account. Do not commit real secrets.
+
+| Field | Value |
+|-------|-------|
+| Email | `admin@krishihaat.example` |
+| Password | `<set-when-seeding-admin>` |
+| Role | `admin` |
+
+The admin account is created through BetterAuth and then assigned `role: "admin"`. Admins can verify operators (`isVerified: true`) and perform full CRUD on crops.
+
+## Key Features
+
+- **3 stakeholders** — `user`, `operator`, `admin` roles with a default of `user`.
+- **5 own MongoDB collections** — `users`, `crops`, `batches`, `orders`, `payments` (plus BetterAuth's auto-created `session`, `account`, `verification`).
+- **Authentication** with BetterAuth; extra profile fields added via `additionalFields`.
+- **Crop catalog** — admin-managed master list that batches are created from.
+- **Batches** — one upcoming harvest of one crop, with kg capacity, price and harvest date; managed by verified operators.
+- **Orders** — buyers pre-order N kg from a batch; order status follows the batch.
+- **Payments** — SSLCommerz transaction records (valid, failed or cancelled).
+- **Profile images** — uploaded through ImgBB or any image host and stored as `image`.
+- **Operator verification** — operators register with `isVerified: false`; an admin verifies them.
+- **Bangladesh districts** — `district` is validated against the 64 districts.
+- **AI insights module** — dedicated `/api/ai` route group.
+- **Modular architecture** — each feature has its own `model / service / controller / route` files under `src/modules/`.
+
+## npm Packages Used
+
+Runtime dependencies (from `package.json`):
+
+| Package | Version | Purpose |
+|---------|---------|---------|
+| `express` | `^5.3.0` | HTTP server and routing |
+| `mongoose` | `^9.13.6` | MongoDB object modelling (all 5 collection models) |
+| `mongodb` | `^7.10.1` | MongoDB driver used by Mongoose |
+| `cors` | `^2.8.6` | Cross-origin resource sharing for the Next.js client |
+| `dotenv` | `^18.0.10` | Loads `.env` configuration |
+| `zod` | `^4.6.7` | Request validation schemas |
+
+Dev dependencies:
+
+| Package | Version | Purpose |
+|---------|---------|---------|
+| `typescript` | `^7.0.2` | Type checking / compilation to `dist/` |
+| `tsx` | `^4.23.16` | Running and watching TypeScript in development |
+| `@types/express` | `^5.0.6` | Express type definitions |
+| `@types/cors` | `^2.8.19` | CORS type definitions |
+| `@types/node` | `^26.6.12` | Node.js type definitions |
+
+> Planned integrations mentioned in the design (BetterAuth on the client, SSLCommerz, Gemini, ImgBB upload) are configured through environment variables but are not yet wired into the API. See the phase status below.
+
+## Getting Started
+
+```bash
+npm install
+cp .env.example .env    # then set MONGO_URI, PORT and CORS_ORIGIN
+npm run dev             # http://localhost:5000
+```
+
+Build and run in production:
+
+```bash
+npm run build
+npm start
+```
+
+Environment variables (see `.env.example` for the full template):
+
+| Variable | Example | Description |
+|----------|---------|-------------|
+| `PORT` | `5000` | Port the API listens on |
+| `NODE_ENV` | `development` | `production` hides internal error details |
+| `MONGO_URI` | `mongodb://127.0.0.1:27017/krishihaat` | MongoDB connection string (**required**) |
+| `CORS_ORIGIN` | `http://localhost:3000` | Allowed frontend origin (defaults to `CLIENT_URL`) |
+| `CLIENT_URL` | `http://localhost:3000` | Base URL used for payment return URLs |
+| `JWT_SECRET` | `<long random secret>` | Must match the client BetterAuth JWT secret (Phase 2) |
+| `JWT_EXPIRES_IN` | `7d` | JWT lifetime |
+| `SSLCOMMERZ_STORE_ID` | `<sandbox store id>` | SSLCommerz sandbox store ID (Phase 4) |
+| `SSLCOMMERZ_STORE_PASSWORD` | `<sandbox password>` | SSLCommerz sandbox store password (Phase 4) |
+| `SSLCOMMERZ_IS_SANDBOX` | `true` | Selects the sandbox API host |
+| `SSLCOMMERZ_BASE_URL` | `https://sandbox.sslcommerz.com` | Optional explicit gateway host |
+| `SSLCOMMERZ_SUCCESS_URL` | `http://localhost:3000/payment/success` | Payment success return URL |
+| `SSLCOMMERZ_FAIL_URL` | `http://localhost:3000/payment/fail` | Payment failure return URL |
+| `SSLCOMMERZ_CANCEL_URL` | `http://localhost:3000/payment/cancel` | Payment cancellation return URL |
+| `SSLCOMMERZ_IPN_URL` | `https://host/api/payments/ipn` | Optional IPN callback |
+| `GEMINI_API_KEY` | `<gemini key>` | Google Gemini API key (Phase 5) |
+| `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model name |
+
+## API Routes
+
+| Base path | Module |
+|-----------|--------|
+| `/api/crops` | Crop catalog (admin CRUD) |
+| `/api/batches` | Harvest batches |
+| `/api/orders` | Buyer pre-orders |
+| `/api/payments` | SSLCommerz payment records |
+| `/api/ai` | AI insights |
+| `/health` | Liveness check |
+
+## Error responses
+
+All handled errors use the same shape so the client can rely on it:
+
+```json
+{
+  "message": "Validation failed",
+  "code": "VALIDATION_ERROR",
+  "details": []
+}
+```
+
+`code` is one of `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `VALIDATION_ERROR`, `PAYMENT_ERROR`, `INTERNAL_ERROR`. Library errors are mapped centrally: Mongoose `CastError`/`ValidationError` → `400`, duplicate key (`11000`) → `409`, Zod parse failures → `422`, body-parser errors → `400`, unexpected errors → `500` (details hidden in production).
+
+## Testing
+
+```bash
+npm test          # node:test via tsx; discovers all *.test.ts under src/
+npm run build     # tsc typecheck (tests included)
+```
+
+Current suite covers config loading, error classes, the error/validation/async middlewares, and HTTP-level checks of `/health`, the 404 handler and malformed JSON handling. No database is required to run the tests.
+
+## Phase status
+
+- [x] **Phase 1 — Foundation:** env config, typed errors, centralized error mapping, Zod validation middleware, async handler, test runner.
+- [ ] Phase 2 — Auth/RBAC (JWT verification + role/ownership guards)
+- [ ] Phase 3 — Domain correctness (admin crops, verified-operator batches, server-priced orders)
+- [ ] Phase 4 — Payment (SSLCommerz, idempotency, atomic stock updates)
+- [ ] Phase 5 — AI (stateless Gemini endpoint; no extra collection)
+- [ ] Phase 6 — Full test coverage + API contract documentation
+
+## Project Structure
+
+```
+src/
+├── app.ts              # Express app, middleware, routes, error handlers
+├── server.ts           # DB connection + listen
+├── config/             # env + database connection
+├── errors/             # typed AppError hierarchy
+├── middlewares/        # asyncHandler, validate, error.middleware
+├── routes/             # top-level /api router
+└── modules/
+    ├── user/           # user.model.ts (BetterAuth `user` collection)
+    ├── crop/
+    ├── batch/
+    ├── order/
+    ├── payment/
+    └── ai/
+```
+
+See [MEMORY.md](./MEMORY.md) for the full data-model design.
+
+## Design documents (architecture phase)
+
+- [PROJECT_ANALYSIS.md](./docs/PROJECT_ANALYSIS.md) — requirements, business rules, ambiguities, risks
+- [DATABASE_DESIGN.md](./docs/DATABASE_DESIGN.md) — five schemas, indexes, relationships, aggregations
+- [API_DOCUMENTATION.md](./docs/API_DOCUMENTATION.md) — proposed REST contract
+- [AUTHENTICATION_FLOW.md](./docs/AUTHENTICATION_FLOW.md) — Better Auth JWT verification and RBAC
+- [PAYMENT_FLOW.md](./docs/PAYMENT_FLOW.md) — SSLCommerz lifecycle, idempotency, atomic stock
+- [DEVELOPMENT_ROADMAP.md](./docs/DEVELOPMENT_ROADMAP.md) — phases, gates, definition of done
+
+> The Assignment 10 requirement document was not present in this repository or its history and will be supplied by the owner; design documents mark unverified items as open questions (A1–A20). Confirmed so far: JWKS/EdDSA auth, deduction on validated payment, replica-set MongoDB. Do not implement phases 2+ until the remaining decisions are confirmed and the docs are reviewed against Assignment 10.

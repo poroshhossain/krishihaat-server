@@ -6,11 +6,11 @@ export const orderService = {
   },
 
   findAll(): Promise<OrderDoc[]> {
-    return Order.find().populate("batch").exec();
+    return Order.find().populate("batchId").exec();
   },
 
   findById(id: string): Promise<OrderDoc | null> {
-    return Order.findById(id).populate("batch").exec();
+    return Order.findById(id).populate("batchId").exec();
   },
 
   updateById(id: string, data: Partial<OrderDoc>): Promise<OrderDoc | null> {

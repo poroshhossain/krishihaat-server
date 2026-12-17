@@ -2,11 +2,14 @@ import express, {
   type Application,
   type Request,
   type Response,
-  type NextFunction,
 } from "express";
 import cors from "cors";
 import routes from "./routes/index.js";
 import { config } from "./config/env.js";
+import {
+  errorHandler,
+  notFoundHandler,
+} from "./middlewares/error.middleware.js";
 
 const app: Application = express();
 
@@ -23,17 +26,8 @@ app.get("/health", (_req: Request, res: Response) => {
 // Feature module routes
 app.use("/api", routes);
 
-// 404 handler
-app.use((_req: Request, res: Response) => {
-  res.status(404).json({ message: "Route not found" });
-});
-
-// Centralized error handler
-app.use(
-  (err: Error, _req: Request, res: Response, _next: NextFunction): void => {
-    console.error(err);
-    res.status(500).json({ message: "Internal server error" });
-  },
-);
+// Uniform 404 + error responses
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 export default app;
