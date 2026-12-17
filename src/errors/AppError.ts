@@ -15,12 +15,7 @@ export class AppError extends Error {
   readonly details?: unknown;
   readonly isOperational = true;
 
-  constructor(
-    message: string,
-    statusCode: number,
-    code: ErrorCode,
-    details?: unknown,
-  ) {
+  constructor(message: string, statusCode: number, code: ErrorCode, details?: unknown) {
     super(message);
     this.name = new.target.name;
     this.statusCode = statusCode;

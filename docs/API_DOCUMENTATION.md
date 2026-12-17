@@ -19,38 +19,38 @@
 
 ## 2. Endpoint index
 
-| Method | Path | Auth | Roles | Purpose |
-|---|---|---|---|---|
-| GET | `/health` | public | — | Liveness |
-| GET | `/api/users/me` | yes | all | Own profile |
-| PATCH | `/api/users/me` | yes | all | Update own profile (no role/isVerified) |
-| GET | `/api/users` | yes | admin | List users / verification queue |
-| GET | `/api/users/:id` | yes | admin | User detail |
-| PATCH | `/api/users/:id/verify` | yes | admin | Set operator `isVerified: true` |
-| GET | `/api/crops` | public | — | Browse crops |
-| GET | `/api/crops/:id` | public | — | Crop detail |
-| POST | `/api/crops` | yes | admin | Create crop |
-| PATCH | `/api/crops/:id` | yes | admin | Update crop |
-| DELETE | `/api/crops/:id` | yes | admin | Delete/deactivate crop (A12) |
-| GET | `/api/batches` | public | — | Browse open harvests |
-| GET | `/api/batches/:id` | public | — | Batch detail |
-| POST | `/api/batches` | yes | verified operator | Create batch |
-| PATCH | `/api/batches/:id` | yes | owner operator / admin | Edit batch (never `availableKg`) |
-| PATCH | `/api/batches/:id/status` | yes | owner operator / admin | Status transition (A17) |
-| DELETE | `/api/batches/:id` | yes | owner operator / admin | Delete batch (A12) |
-| GET | `/api/orders` | yes | user (own) / operator (own batches) / admin (all) | List orders |
-| GET | `/api/orders/:id` | yes | owner / operator of batch / admin | Order detail |
-| POST | `/api/orders` | yes | user | Create pre-order (server-priced) |
-| PATCH | `/api/orders/:id/status` | yes | operator / admin | Status transition (A5) |
-| POST | `/api/payments/initiate` | yes | order owner | Create SSLCommerz session, return gateway URL |
-| POST | `/api/payments/success` | public (validated) | — | Browser success callback |
-| POST | `/api/payments/fail` | public (validated) | — | Browser fail callback |
-| POST | `/api/payments/cancel` | public (validated) | — | Browser cancel callback |
-| POST | `/api/payments/ipn` | public (validated) | — | Server-to-server notification |
-| GET | `/api/payments` | yes | admin (or owner via filter) | Payment history |
-| GET | `/api/payments/:id` | yes | admin / payer | Payment detail |
-| GET | `/api/payments/order/:orderId` | yes | admin / payer | Payments for an order |
-| POST | `/api/ai/insights` | yes | [ASSUMPTION A13] | Stateless Gemini insight |
+| Method | Path                           | Auth               | Roles                                             | Purpose                                       |
+| ------ | ------------------------------ | ------------------ | ------------------------------------------------- | --------------------------------------------- |
+| GET    | `/health`                      | public             | —                                                 | Liveness                                      |
+| GET    | `/api/users/me`                | yes                | all                                               | Own profile                                   |
+| PATCH  | `/api/users/me`                | yes                | all                                               | Update own profile (no role/isVerified)       |
+| GET    | `/api/users`                   | yes                | admin                                             | List users / verification queue               |
+| GET    | `/api/users/:id`               | yes                | admin                                             | User detail                                   |
+| PATCH  | `/api/users/:id/verify`        | yes                | admin                                             | Set operator `isVerified: true`               |
+| GET    | `/api/crops`                   | public             | —                                                 | Browse crops                                  |
+| GET    | `/api/crops/:id`               | public             | —                                                 | Crop detail                                   |
+| POST   | `/api/crops`                   | yes                | admin                                             | Create crop                                   |
+| PATCH  | `/api/crops/:id`               | yes                | admin                                             | Update crop                                   |
+| DELETE | `/api/crops/:id`               | yes                | admin                                             | Delete/deactivate crop (A12)                  |
+| GET    | `/api/batches`                 | public             | —                                                 | Browse open harvests                          |
+| GET    | `/api/batches/:id`             | public             | —                                                 | Batch detail                                  |
+| POST   | `/api/batches`                 | yes                | verified operator                                 | Create batch                                  |
+| PATCH  | `/api/batches/:id`             | yes                | owner operator / admin                            | Edit batch (never `availableKg`)              |
+| PATCH  | `/api/batches/:id/status`      | yes                | owner operator / admin                            | Status transition (A17)                       |
+| DELETE | `/api/batches/:id`             | yes                | owner operator / admin                            | Delete batch (A12)                            |
+| GET    | `/api/orders`                  | yes                | user (own) / operator (own batches) / admin (all) | List orders                                   |
+| GET    | `/api/orders/:id`              | yes                | owner / operator of batch / admin                 | Order detail                                  |
+| POST   | `/api/orders`                  | yes                | user                                              | Create pre-order (server-priced)              |
+| PATCH  | `/api/orders/:id/status`       | yes                | operator / admin                                  | Status transition (A5)                        |
+| POST   | `/api/payments/initiate`       | yes                | order owner                                       | Create SSLCommerz session, return gateway URL |
+| POST   | `/api/payments/success`        | public (validated) | —                                                 | Browser success callback                      |
+| POST   | `/api/payments/fail`           | public (validated) | —                                                 | Browser fail callback                         |
+| POST   | `/api/payments/cancel`         | public (validated) | —                                                 | Browser cancel callback                       |
+| POST   | `/api/payments/ipn`            | public (validated) | —                                                 | Server-to-server notification                 |
+| GET    | `/api/payments`                | yes                | admin (or owner via filter)                       | Payment history                               |
+| GET    | `/api/payments/:id`            | yes                | admin / payer                                     | Payment detail                                |
+| GET    | `/api/payments/order/:orderId` | yes                | admin / payer                                     | Payments for an order                         |
+| POST   | `/api/ai/insights`             | yes                | [ASSUMPTION A13]                                  | Stateless Gemini insight                      |
 
 **Explicitly not proposed:** `PATCH /api/payments/:id`, `DELETE /api/payments/:id`, `DELETE /api/orders/:id` (payment records and financial history should be immutable until A12 is answered). The current generic payment/order CRUD controllers are placeholders to be replaced in Phase 4.
 

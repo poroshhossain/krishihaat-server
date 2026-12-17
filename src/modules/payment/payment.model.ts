@@ -46,7 +46,4 @@ const paymentSchema = new Schema<PaymentDoc>(
   { timestamps: true },
 );
 
-export const Payment: Model<PaymentDoc> = model<PaymentDoc>(
-  "Payment",
-  paymentSchema,
-);
+export const Payment: Model<PaymentDoc> = model<PaymentDoc>("Payment", paymentSchema);

@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import app from "./app.js";
+import { config } from "./config/env.js";
 
 let server: Server;
 let baseUrl: string;
@@ -22,10 +23,34 @@ after(async () => {
 });
 
 describe("app (HTTP level)", () => {
-  it("answers the health check", async () => {
-    const response = await fetch(`${baseUrl}/health`);
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { status: "ok" });
+  it("answers both health-check paths", async () => {
+    for (const path of ["/health", "/api/health"]) {
+      const response = await fetch(`${baseUrl}${path}`);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { status: "ok" });
+    }
+  });
+
+  it("sets Helmet security headers", async () => {
+    const response = await fetch(`${baseUrl}/api/health`);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.ok(response.headers.get("x-dns-prefetch-control"));
+  });
+
+  it("allows configured origins and rejects unknown ones", async () => {
+    const allowedOrigin = config.corsOrigins[0] ?? "http://localhost:3000";
+    const allowed = await fetch(`${baseUrl}/api/health`, {
+      headers: { origin: allowedOrigin },
+    });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.headers.get("access-control-allow-origin"), allowedOrigin);
+
+    const blocked = await fetch(`${baseUrl}/api/health`, {
+      headers: { origin: "https://evil.example" },
+    });
+    assert.equal(blocked.status, 403);
+    const body = (await blocked.json()) as { code: string };
+    assert.equal(body.code, "FORBIDDEN");
   });
 
   it("returns the uniform 404 payload", async () => {

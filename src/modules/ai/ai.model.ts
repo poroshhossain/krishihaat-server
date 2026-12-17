@@ -19,7 +19,4 @@ const aiInsightSchema = new Schema<AiInsightDoc>(
   { timestamps: true },
 );
 
-export const AiInsight: Model<AiInsightDoc> = model<AiInsightDoc>(
-  "AiInsight",
-  aiInsightSchema,
-);
+export const AiInsight: Model<AiInsightDoc> = model<AiInsightDoc>("AiInsight", aiInsightSchema);

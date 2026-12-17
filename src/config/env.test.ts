@@ -8,10 +8,7 @@ const baseEnv: NodeJS.ProcessEnv = {
 
 describe("loadConfig", () => {
   it("requires MONGO_URI", () => {
-    assert.throws(
-      () => loadConfig({}),
-      /Missing required environment variable: MONGO_URI/,
-    );
+    assert.throws(() => loadConfig({}), /Missing required environment variable: MONGO_URI/);
   });
 
   it("applies safe defaults", () => {
@@ -23,10 +20,7 @@ describe("loadConfig", () => {
     assert.equal(config.corsOrigin, config.clientUrl);
     assert.equal(config.jwt.expiresIn, "7d");
     assert.equal(config.sslCommerz.isSandbox, true);
-    assert.equal(
-      config.sslCommerz.baseUrl,
-      "https://sandbox.sslcommerz.com",
-    );
+    assert.equal(config.sslCommerz.baseUrl, "https://sandbox.sslcommerz.com");
     assert.equal(config.gemini.model, "gemini-2.0-flash");
   });
 
@@ -35,18 +29,9 @@ describe("loadConfig", () => {
       ...baseEnv,
       CLIENT_URL: "https://krishihaat.example",
     });
-    assert.equal(
-      config.sslCommerz.successUrl,
-      "https://krishihaat.example/payment/success",
-    );
-    assert.equal(
-      config.sslCommerz.failUrl,
-      "https://krishihaat.example/payment/fail",
-    );
-    assert.equal(
-      config.sslCommerz.cancelUrl,
-      "https://krishihaat.example/payment/cancel",
-    );
+    assert.equal(config.sslCommerz.successUrl, "https://krishihaat.example/payment/success");
+    assert.equal(config.sslCommerz.failUrl, "https://krishihaat.example/payment/fail");
+    assert.equal(config.sslCommerz.cancelUrl, "https://krishihaat.example/payment/cancel");
   });
 
   it("uses the live SSLCommerz host when sandbox is disabled", () => {
@@ -55,10 +40,7 @@ describe("loadConfig", () => {
       SSLCOMMERZ_IS_SANDBOX: "false",
     });
     assert.equal(config.sslCommerz.isSandbox, false);
-    assert.equal(
-      config.sslCommerz.baseUrl,
-      "https://secure.sslcommerz.com",
-    );
+    assert.equal(config.sslCommerz.baseUrl, "https://securepay.sslcommerz.com");
   });
 
   it("respects explicitly provided values", () => {
@@ -86,6 +68,20 @@ describe("loadConfig", () => {
   it("falls back to defaults for an invalid port", () => {
     assert.equal(loadConfig({ ...baseEnv, PORT: "abc" }).port, 5000);
     assert.equal(loadConfig({ ...baseEnv, PORT: "0" }).port, 5000);
+  });
+
+  it("accepts multiple CORS origins", () => {
+    const config = loadConfig({
+      ...baseEnv,
+      CORS_ORIGINS: "https://a.example, https://b.example ,",
+      CORS_ORIGIN: "https://ignored.example",
+    });
+    assert.deepEqual(config.corsOrigins, ["https://a.example", "https://b.example"]);
+    assert.equal(config.corsOrigin, "https://a.example");
+  });
+
+  it("rejects an invalid NODE_ENV", () => {
+    assert.throws(() => loadConfig({ ...baseEnv, NODE_ENV: "staging" }));
   });
 });
 

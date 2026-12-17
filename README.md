@@ -9,7 +9,7 @@
 KrishiHaat connects three stakeholders so that harvests can be sold **before they are picked**:
 
 - **Users (buyers)** browse upcoming harvests and pre-order a number of kilograms.
-- **Operators (verified farmers)** list one upcoming harvest of a crop as a *batch*, with kg capacity and price.
+- **Operators (verified farmers)** list one upcoming harvest of a crop as a _batch_, with kg capacity and price.
 - **Admins** manage the master crop list, verify operators, and oversee orders and payments.
 
 The API provides authentication (BetterAuth), role-aware data, order/payment tracking through SSLCommerz, and AI-powered insights.
@@ -26,11 +26,11 @@ The API provides authentication (BetterAuth), role-aware data, order/payment tra
 
 > **TODO:** replace with the credentials of the seeded admin account. Do not commit real secrets.
 
-| Field | Value |
-|-------|-------|
-| Email | `admin@krishihaat.example` |
+| Field    | Value                      |
+| -------- | -------------------------- |
+| Email    | `admin@krishihaat.example` |
 | Password | `<set-when-seeding-admin>` |
-| Role | `admin` |
+| Role     | `admin`                    |
 
 The admin account is created through BetterAuth and then assigned `role: "admin"`. Admins can verify operators (`isVerified: true`) and perform full CRUD on crops.
 
@@ -53,24 +53,32 @@ The admin account is created through BetterAuth and then assigned `role: "admin"
 
 Runtime dependencies (from `package.json`):
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| `express` | `^5.3.0` | HTTP server and routing |
-| `mongoose` | `^9.13.6` | MongoDB object modelling (all 5 collection models) |
-| `mongodb` | `^7.10.1` | MongoDB driver used by Mongoose |
-| `cors` | `^2.8.6` | Cross-origin resource sharing for the Next.js client |
-| `dotenv` | `^18.0.10` | Loads `.env` configuration |
-| `zod` | `^4.6.7` | Request validation schemas |
+| Package    | Version    | Purpose                                              |
+| ---------- | ---------- | ---------------------------------------------------- |
+| `express`  | `^5.3.0`   | HTTP server and routing                              |
+| `mongoose` | `^9.13.6`  | MongoDB object modelling (all 5 collection models)   |
+| `mongodb`  | `^7.10.1`  | MongoDB driver used by Mongoose                      |
+| `cors`     | `^2.8.6`   | Cross-origin resource sharing for the Next.js client |
+| `dotenv`   | `^18.0.10` | Loads `.env` configuration                           |
+| `helmet`   | `^9.0.0`   | Security HTTP headers                                |
+| `zod`      | `^4.6.7`   | Request and environment validation schemas           |
 
 Dev dependencies:
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| `typescript` | `^7.0.2` | Type checking / compilation to `dist/` |
-| `tsx` | `^4.23.16` | Running and watching TypeScript in development |
-| `@types/express` | `^5.0.6` | Express type definitions |
-| `@types/cors` | `^2.8.19` | CORS type definitions |
-| `@types/node` | `^26.6.12` | Node.js type definitions |
+| Package                  | Version    | Purpose                                        |
+| ------------------------ | ---------- | ---------------------------------------------- |
+| `typescript`             | `^6.0.3`   | Type checking / compilation to `dist/`         |
+| `tsx`                    | `^4.23.16` | Running and watching TypeScript in development |
+| `eslint`                 | `^10.17.0` | Linting                                        |
+| `typescript-eslint`      | `^8.76.0`  | TypeScript ESLint parser/rules                 |
+| `@eslint/js`             | `^10.0.1`  | Base JavaScript lint rules                     |
+| `eslint-config-prettier` | `^10.2.0`  | Disables formatting conflicts in ESLint        |
+| `prettier`               | `^3.10.3`  | Formatting                                     |
+| `@types/express`         | `^5.0.6`   | Express type definitions                       |
+| `@types/cors`            | `^2.8.19`  | CORS type definitions                          |
+| `@types/node`            | `^26.6.12` | Node.js type definitions                       |
+
+TypeScript is pinned to 6.0.3 because `typescript-eslint` does not support the TypeScript 7 compiler API; strict mode is unchanged. `cookie-parser` is intentionally not installed: the backend verifies bearer JWTs, not cookies.
 
 > Planned integrations mentioned in the design (BetterAuth on the client, SSLCommerz, Gemini, ImgBB upload) are configured through environment variables but are not yet wired into the API. See the phase status below.
 
@@ -78,7 +86,7 @@ Dev dependencies:
 
 ```bash
 npm install
-cp .env.example .env    # then set MONGO_URI, PORT and CORS_ORIGIN
+cp .env.example .env    # then set MONGO_URI, PORT and CORS_ORIGINS
 npm run dev             # http://localhost:5000
 ```
 
@@ -91,36 +99,39 @@ npm start
 
 Environment variables (see `.env.example` for the full template):
 
-| Variable | Example | Description |
-|----------|---------|-------------|
-| `PORT` | `5000` | Port the API listens on |
-| `NODE_ENV` | `development` | `production` hides internal error details |
-| `MONGO_URI` | `mongodb://127.0.0.1:27017/krishihaat` | MongoDB connection string (**required**) |
-| `CORS_ORIGIN` | `http://localhost:3000` | Allowed frontend origin (defaults to `CLIENT_URL`) |
-| `CLIENT_URL` | `http://localhost:3000` | Base URL used for payment return URLs |
-| `JWT_SECRET` | `<long random secret>` | Must match the client BetterAuth JWT secret (Phase 2) |
-| `JWT_EXPIRES_IN` | `7d` | JWT lifetime |
-| `SSLCOMMERZ_STORE_ID` | `<sandbox store id>` | SSLCommerz sandbox store ID (Phase 4) |
-| `SSLCOMMERZ_STORE_PASSWORD` | `<sandbox password>` | SSLCommerz sandbox store password (Phase 4) |
-| `SSLCOMMERZ_IS_SANDBOX` | `true` | Selects the sandbox API host |
-| `SSLCOMMERZ_BASE_URL` | `https://sandbox.sslcommerz.com` | Optional explicit gateway host |
-| `SSLCOMMERZ_SUCCESS_URL` | `http://localhost:3000/payment/success` | Payment success return URL |
-| `SSLCOMMERZ_FAIL_URL` | `http://localhost:3000/payment/fail` | Payment failure return URL |
-| `SSLCOMMERZ_CANCEL_URL` | `http://localhost:3000/payment/cancel` | Payment cancellation return URL |
-| `SSLCOMMERZ_IPN_URL` | `https://host/api/payments/ipn` | Optional IPN callback |
-| `GEMINI_API_KEY` | `<gemini key>` | Google Gemini API key (Phase 5) |
-| `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model name |
+| Variable                    | Example                                       | Description                                         |
+| --------------------------- | --------------------------------------------- | --------------------------------------------------- |
+| `PORT`                      | `5000`                                        | Port the API listens on                             |
+| `NODE_ENV`                  | `development`                                 | `production` hides internal error details           |
+| `MONGO_URI`                 | `mongodb://127.0.0.1:27017/krishihaat`        | MongoDB connection string (**required**)            |
+| `CORS_ORIGINS`              | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins             |
+| `CORS_ORIGIN`               | `http://localhost:3000`                       | Single-origin fallback (then `CLIENT_URL`)          |
+| `CLIENT_URL`                | `http://localhost:3000`                       | Base URL used for payment return URLs               |
+| `JWT_SECRET`                | `<long random secret>`                        | Legacy/unused: confirmed design uses JWKS (Phase 2) |
+| `JWT_EXPIRES_IN`            | `7d`                                          | JWT lifetime                                        |
+| `SSLCOMMERZ_STORE_ID`       | `<sandbox store id>`                          | SSLCommerz sandbox store ID (Phase 4)               |
+| `SSLCOMMERZ_STORE_PASSWORD` | `<sandbox password>`                          | SSLCommerz sandbox store password (Phase 4)         |
+| `SSLCOMMERZ_IS_SANDBOX`     | `true`                                        | Selects the sandbox API host                        |
+| `SSLCOMMERZ_BASE_URL`       | `https://sandbox.sslcommerz.com`              | Optional explicit gateway host                      |
+| `SSLCOMMERZ_SUCCESS_URL`    | `http://localhost:3000/payment/success`       | Payment success return URL                          |
+| `SSLCOMMERZ_FAIL_URL`       | `http://localhost:3000/payment/fail`          | Payment failure return URL                          |
+| `SSLCOMMERZ_CANCEL_URL`     | `http://localhost:3000/payment/cancel`        | Payment cancellation return URL                     |
+| `SSLCOMMERZ_IPN_URL`        | `https://host/api/payments/ipn`               | Optional IPN callback                               |
+| `GEMINI_API_KEY`            | `<gemini key>`                                | Google Gemini API key (Phase 5)                     |
+| `GEMINI_MODEL`              | `gemini-2.0-flash`                            | Gemini model name                                   |
 
 ## API Routes
 
-| Base path | Module |
-|-----------|--------|
-| `/api/crops` | Crop catalog (admin CRUD) |
-| `/api/batches` | Harvest batches |
-| `/api/orders` | Buyer pre-orders |
-| `/api/payments` | SSLCommerz payment records |
-| `/api/ai` | AI insights |
-| `/health` | Liveness check |
+| Base path       | Module                        |
+| --------------- | ----------------------------- |
+| `/api/crops`    | Crop catalog (admin CRUD)     |
+| `/api/batches`  | Harvest batches               |
+| `/api/orders`   | Buyer pre-orders              |
+| `/api/payments` | SSLCommerz payment records    |
+| `/api/ai`       | AI insights                   |
+| `/api/admin`    | Admin-only routes (scaffold)  |
+| `/api/health`   | Liveness check                |
+| `/health`       | Liveness check (legacy alias) |
 
 ## Error responses
 
@@ -139,11 +150,15 @@ All handled errors use the same shape so the client can rely on it:
 ## Testing
 
 ```bash
-npm test          # node:test via tsx; discovers all *.test.ts under src/
-npm run build     # tsc typecheck (tests included)
+npm run typecheck   # tsc --noEmit (includes tests)
+npm run build       # clean dist + compile production files (tests excluded)
+npm test            # node:test via tsx; *.test.ts under src/ only
+npm run lint        # eslint .
+npm run format:check # prettier --check .
+npm run format      # prettier --write .
 ```
 
-Current suite covers config loading, error classes, the error/validation/async middlewares, and HTTP-level checks of `/health`, the 404 handler and malformed JSON handling. No database is required to run the tests.
+Current suite covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. No database is required for the test suite. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
 
 ## Phase status
 
@@ -160,17 +175,20 @@ Current suite covers config loading, error classes, the error/validation/async m
 src/
 ├── app.ts              # Express app, middleware, routes, error handlers
 ├── server.ts           # DB connection + listen
-├── config/             # env + database connection
+├── config/             # env (Zod-validated), cors, database connection
 ├── errors/             # typed AppError hierarchy
-├── middlewares/        # asyncHandler, validate, error.middleware
+├── middlewares/        # asyncHandler, validate, error + not-found handlers
 ├── routes/             # top-level /api router
+├── utils/              # health handler, parseList, objectId helpers
+├── types/              # Express request augmentation
 └── modules/
     ├── user/           # user.model.ts (BetterAuth `user` collection)
     ├── crop/
     ├── batch/
     ├── order/
     ├── payment/
-    └── ai/
+    ├── ai/
+    └── admin/          # scaffold for admin-only routes
 ```
 
 See [MEMORY.md](./MEMORY.md) for the full data-model design.
@@ -185,3 +203,16 @@ See [MEMORY.md](./MEMORY.md) for the full data-model design.
 - [DEVELOPMENT_ROADMAP.md](./docs/DEVELOPMENT_ROADMAP.md) — phases, gates, definition of done
 
 > The Assignment 10 requirement document was not present in this repository or its history and will be supplied by the owner; design documents mark unverified items as open questions (A1–A20). Confirmed so far: JWKS/EdDSA auth, deduction on validated payment, replica-set MongoDB. Do not implement phases 2+ until the remaining decisions are confirmed and the docs are reviewed against Assignment 10.
+
+## Initialization verification
+
+Executed and passing in this repository:
+
+| Command                | Result                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `npm run dev`          | Started with a temporary MongoDB instance; `GET /api/health` returned `200 {"status":"ok"}` |
+| `npm run typecheck`    | Exit 0                                                                                      |
+| `npm run build`        | Exit 0; `dist/` contains no test files                                                      |
+| `npm test`             | 38 passed, 0 failed                                                                         |
+| `npm run lint`         | Exit 0                                                                                      |
+| `npm run format:check` | All matched files formatted                                                                 |

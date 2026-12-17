@@ -13,10 +13,7 @@ export const aiService = {
     return AiInsight.findById(id).exec();
   },
 
-  updateById(
-    id: string,
-    data: Partial<AiInsightDoc>,
-  ): Promise<AiInsightDoc | null> {
+  updateById(id: string, data: Partial<AiInsightDoc>): Promise<AiInsightDoc | null> {
     return AiInsight.findByIdAndUpdate(id, data, { new: true }).exec();
   },
 

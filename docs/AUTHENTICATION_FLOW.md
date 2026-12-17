@@ -5,14 +5,14 @@
 
 ## 1. Division of responsibility
 
-| Concern | Owner |
-|---|---|
-| Signup, login, sessions, password handling | `krishihaat-client` via Better Auth + MongoDB adapter |
-| User document in `user` collection incl. `additionalFields` (`role`, `phone`, `district`, `address`, `farmName`, `isVerified`) | Better Auth adapter on the client |
-| JWT issuance | Client's Better Auth JWT plugin (`authClient.token()` → `/api/auth/token`) |
-| JWKS publication | Client's Better Auth (`/api/auth/jwks`) |
-| JWT verification, role/ownership enforcement | **`krishihaat-server`** (this repository) |
-| Admin bootstrap and operator verification | Client UI + server admin endpoints (A18) |
+| Concern                                                                                                                        | Owner                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Signup, login, sessions, password handling                                                                                     | `krishihaat-client` via Better Auth + MongoDB adapter                      |
+| User document in `user` collection incl. `additionalFields` (`role`, `phone`, `district`, `address`, `farmName`, `isVerified`) | Better Auth adapter on the client                                          |
+| JWT issuance                                                                                                                   | Client's Better Auth JWT plugin (`authClient.token()` → `/api/auth/token`) |
+| JWKS publication                                                                                                               | Client's Better Auth (`/api/auth/jwks`)                                    |
+| JWT verification, role/ownership enforcement                                                                                   | **`krishihaat-server`** (this repository)                                  |
+| Admin bootstrap and operator verification                                                                                      | Client UI + server admin endpoints (A18)                                   |
 
 The backend never creates sessions and never handles passwords. It verifies a token and then authorizes the request.
 
@@ -93,17 +93,18 @@ It checks `req.auth.role` and returns `403 FORBIDDEN` on mismatch. The verified-
 
 ### 5.2 Ownership checks (service layer, never controller-only)
 
-| Resource | `user` | `operator` | `admin` |
-|---|---|---|---|
-| Own profile | read/update | read/update | read all |
-| Crops | read | read | full CRUD |
-| Batches | read open | create/edit **own** | all |
-| Orders | create/read **own** | read orders on **own batches** | read all |
-| Payments | read **own** | read related to own batches **[ASSUMPTION A20]** | read all |
-| Verify operators | — | — | yes |
-| AI insights | [ASSUMPTION A13] | [ASSUMPTION A13] | [ASSUMPTION A13] |
+| Resource         | `user`              | `operator`                                       | `admin`          |
+| ---------------- | ------------------- | ------------------------------------------------ | ---------------- |
+| Own profile      | read/update         | read/update                                      | read all         |
+| Crops            | read                | read                                             | full CRUD        |
+| Batches          | read open           | create/edit **own**                              | all              |
+| Orders           | create/read **own** | read orders on **own batches**                   | read all         |
+| Payments         | read **own**        | read related to own batches **[ASSUMPTION A20]** | read all         |
+| Verify operators | —                   | —                                                | yes              |
+| AI insights      | [ASSUMPTION A13]    | [ASSUMPTION A13]                                 | [ASSUMPTION A13] |
 
 Implementation rules:
+
 - Ownership filters are part of the database query (e.g. `Order.find({ buyerEmail: req.auth.email })`), not post-filtering in memory.
 - Operators are identified by `operatorEmail` snapshot; if ObjectId references are added later (database design §2), switch to IDs consistently.
 - Admin-only mutations: crop CRUD, operator verification, cross-user reads, batch status overrides.
@@ -111,14 +112,14 @@ Implementation rules:
 
 ## 6. Error responses
 
-| Case | Status | `code` |
-|---|---|---|
-| Missing/bearer malformed | 401 | `UNAUTHORIZED` |
-| Invalid signature/exp/iss/aud/kid | 401 | `UNAUTHORIZED` |
-| Valid token, user missing in DB | 401 | `UNAUTHORIZED` |
-| Wrong role | 403 | `FORBIDDEN` |
-| Unverified operator creating batch | 403 | `FORBIDDEN` |
-| Accessing another user's record | 404 or 403 **[ASSUMPTION]** | `NOT_FOUND` / `FORBIDDEN` |
+| Case                               | Status                      | `code`                    |
+| ---------------------------------- | --------------------------- | ------------------------- |
+| Missing/bearer malformed           | 401                         | `UNAUTHORIZED`            |
+| Invalid signature/exp/iss/aud/kid  | 401                         | `UNAUTHORIZED`            |
+| Valid token, user missing in DB    | 401                         | `UNAUTHORIZED`            |
+| Wrong role                         | 403                         | `FORBIDDEN`               |
+| Unverified operator creating batch | 403                         | `FORBIDDEN`               |
+| Accessing another user's record    | 404 or 403 **[ASSUMPTION]** | `NOT_FOUND` / `FORBIDDEN` |
 
 Recommendation: return `404` for other users' records to avoid existence disclosure; confirm with A14/A20.
 

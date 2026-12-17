@@ -27,22 +27,15 @@ interface MongoDuplicateKeyError extends Error {
 const isCastError = (error: unknown): error is CastErrorLike =>
   error instanceof Error && error.name === "CastError";
 
-const isMongooseValidationError = (
-  error: unknown,
-): error is MongooseValidationErrorLike =>
+const isMongooseValidationError = (error: unknown): error is MongooseValidationErrorLike =>
   error instanceof Error &&
   error.name === "ValidationError" &&
   typeof (error as Partial<MongooseValidationErrorLike>).errors === "object";
 
 const isDuplicateKeyError = (error: unknown): error is MongoDuplicateKeyError =>
-  error instanceof Error &&
-  (error as Partial<MongoDuplicateKeyError>).code === 11000;
+  error instanceof Error && (error as Partial<MongoDuplicateKeyError>).code === 11000;
 
-export const notFoundHandler = (
-  req: Request,
-  _res: Response,
-  next: NextFunction,
-): void => {
+export const notFoundHandler = (req: Request, _res: Response, next: NextFunction): void => {
   next(
     new AppError("Route not found", 404, "NOT_FOUND", {
       method: req.method,
@@ -111,11 +104,7 @@ export const errorHandler = (
   const candidateStatus =
     (error as Partial<{ status: number; statusCode: number }>).status ??
     (error as Partial<{ status: number; statusCode: number }>).statusCode;
-  if (
-    typeof candidateStatus === "number" &&
-    candidateStatus >= 400 &&
-    candidateStatus < 500
-  ) {
+  if (typeof candidateStatus === "number" && candidateStatus >= 400 && candidateStatus < 500) {
     res.status(candidateStatus).json({
       message: error instanceof Error ? error.message : "Bad request",
       code: "BAD_REQUEST",
@@ -131,8 +120,6 @@ export const errorHandler = (
         ? error.message
         : String(error),
     code: "INTERNAL_ERROR",
-    ...(!config.isProduction && error instanceof Error
-      ? { details: error.stack }
-      : {}),
+    ...(!config.isProduction && error instanceof Error ? { details: error.stack } : {}),
   });
 };

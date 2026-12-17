@@ -81,8 +81,7 @@ const orderSchema = new Schema<OrderDoc>(
 // Never trust a client-supplied total: derive it from the batch prices.
 orderSchema.pre("validate", function () {
   if (this.quantityKg !== undefined && this.pricePerKg !== undefined) {
-    this.totalAmount =
-      this.quantityKg * this.pricePerKg + (this.deliveryCharge ?? 0);
+    this.totalAmount = this.quantityKg * this.pricePerKg + (this.deliveryCharge ?? 0);
   }
 });
 

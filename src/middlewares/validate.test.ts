@@ -40,11 +40,7 @@ describe("validate", () => {
     const { req, res, next, calls, locals } = createContext();
     req.query = { page: "2" };
 
-    validate({ query: z.object({ page: z.coerce.number() }) })(
-      req,
-      res,
-      next,
-    );
+    validate({ query: z.object({ page: z.coerce.number() }) })(req, res, next);
 
     assert.equal(calls[0], undefined);
     assert.deepEqual(locals.validatedQuery, { page: 2 });
@@ -54,11 +50,7 @@ describe("validate", () => {
     const { req, res, next, calls } = createContext();
     req.body = { name: "" };
 
-    validate({ body: z.object({ name: z.string().min(1) }) })(
-      req,
-      res,
-      next,
-    );
+    validate({ body: z.object({ name: z.string().min(1) }) })(req, res, next);
 
     assert.equal(calls.length, 1);
     assert.ok(calls[0] instanceof ZodError);

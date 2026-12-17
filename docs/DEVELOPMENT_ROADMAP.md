@@ -5,15 +5,15 @@
 
 ## 0. Phase map
 
-| Phase | Name | Status | Gate to enter next phase |
-|---|---|---|---|
-| 0 | Assignment 10 discovery + architecture docs | **Complete (blocked on A1)** | Owner provides Assignment 10; docs revised against it. A2/A6/A7 already resolved |
-| 1 | Foundation (env, errors, validation, error mapping, tests) | **Complete** | Already verified: build + 64 tests green |
-| 2 | Authentication & RBAC | Not started | A3/A4 confirmed from client config; JWKS config exists; auth tests green |
-| 3 | Domain correctness (users, crops, batches, orders) | Not started | A5/A11/A12/A14/A16/A17/A18 answered; RBAC green |
-| 4 | Payment (SSLCommerz, idempotency, atomic stock) | Not started | A8/A9/A10/A15 answered; replica set confirmed available |
-| 5 | AI (stateless Gemini) | Not started | A13 answered; `ai.model.ts` removed |
-| 6 | Contract, integration tests, hardening, docs | Not started | Full suite green; README/env/contract final |
+| Phase | Name                                                       | Status                       | Gate to enter next phase                                                         |
+| ----- | ---------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------- |
+| 0     | Assignment 10 discovery + architecture docs                | **Complete (blocked on A1)** | Owner provides Assignment 10; docs revised against it. A2/A6/A7 already resolved |
+| 1     | Foundation (env, errors, validation, error mapping, tests) | **Complete**                 | Already verified: build + 64 tests green                                         |
+| 2     | Authentication & RBAC                                      | Not started                  | A3/A4 confirmed from client config; JWKS config exists; auth tests green         |
+| 3     | Domain correctness (users, crops, batches, orders)         | Not started                  | A5/A11/A12/A14/A16/A17/A18 answered; RBAC green                                  |
+| 4     | Payment (SSLCommerz, idempotency, atomic stock)            | Not started                  | A8/A9/A10/A15 answered; replica set confirmed available                          |
+| 5     | AI (stateless Gemini)                                      | Not started                  | A13 answered; `ai.model.ts` removed                                              |
+| 6     | Contract, integration tests, hardening, docs               | Not started                  | Full suite green; README/env/contract final                                      |
 
 ## 1. Phase 0 — completed deliverables
 
@@ -31,6 +31,7 @@
 Delivered earlier: typed `AppError` hierarchy, centralized error mapping (Mongoose/Zod/body-parser), Zod `validate` middleware, `asyncHandler`, env config builder, `npm test` runner, 64 passing tests, HTTP-level checks.
 
 No rework is planned except:
+
 - Replace/supplement JWT config once A2 is answered (remove or repurpose `JWT_SECRET`, add JWKS/issuer/audience settings).
 - Correct the live SSLCommerz host in `.env.example` (`secure.sslcommerz.com` → `securepay.sslcommerz.com`) when Phase 4 starts.
 
@@ -39,6 +40,7 @@ No rework is planned except:
 **Inputs needed:** A2 resolved (JWKS/EdDSA); still need A3 (claims/role authority), A4 (Bearer transport), A18 (admin bootstrap).
 
 Deliverables:
+
 1. `src/config/env.ts` auth settings; `src/types/express.d.ts` request augmentation.
 2. `src/middlewares/authenticate.ts` — `jose` verification, JWKS cache keyed by `kid`, issuer/audience/algorithm checks, DB user lookup.
 3. `src/middlewares/authorize.ts` — role guard; verified-operator guard.
@@ -53,6 +55,7 @@ Deliverables:
 **Inputs needed:** A5 (status mapping), A11 (harvest boundary), A12 (deletes), A14 (pagination), A16 (districts), A17 (batch transitions), A18 (role changes). A6 resolved: deduct on validated payment.
 
 Deliverables:
+
 1. `src/modules/user`: model already present; add `user.validation.ts`, `user.service.ts`, `user.controller.ts`, `user.route.ts` (profile, admin verification).
 2. `src/modules/crop`: admin-only mutations; strict validation; duplicate handling.
 3. `src/modules/batch`: verified-operator create; immutable `availableKg`; status transitions; ownership.
@@ -67,6 +70,7 @@ Deliverables:
 **Inputs needed:** A8/A9/A10/A15 (see `PAYMENT_FLOW.md`). A6 (validated-payment deduction) and A7 (replica set) confirmed; local integration testing still needs a single-node replica set.
 
 Deliverables:
+
 1. SSLCommerz service: create session, validation API call, IPN hash verification, transaction query.
 2. `POST /api/payments/initiate`, success/fail/cancel/IPN handlers using the shared idempotent fulfillment function.
 3. MongoDB transaction implementing conditional order update + compare-and-set stock decrement + payment insert.
@@ -81,6 +85,7 @@ Deliverables:
 **Inputs needed:** A13 (use cases, prompts, roles, response format).
 
 Deliverables:
+
 1. Delete `src/modules/ai/ai.model.ts` (removes the sixth collection).
 2. `ai.service.ts` calls Gemini with server-side `GEMINI_API_KEY`; `ai.validation.ts` bounds input; `ai.controller.ts`/`ai.route.ts` return generated content.
 3. Role gate and rate-limit consideration; no persistence.
@@ -91,6 +96,7 @@ Deliverables:
 ## 7. Phase 6 — Hardening and handoff
 
 Deliverables:
+
 1. Contract document reconciled with `krishihaat-client` (paths, payloads, error codes, callback URLs).
 2. Integration tests for the complete order→payment→stock flow.
 3. README final: live URL, admin credentials procedure, env table, run/test instructions.

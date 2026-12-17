@@ -1,7 +1,9 @@
 import "dotenv/config";
+import { z } from "zod";
+import { parseList } from "../utils/parseList.js";
 
 export interface JwtConfig {
-  /** Optional at import time; auth middleware must require it before use. */
+  /** Legacy HS256 secret; the confirmed design uses JWKS instead (Phase 2). */
   secret?: string;
   expiresIn: string;
 }
@@ -23,81 +25,94 @@ export interface GeminiConfig {
 }
 
 export interface AppConfig {
-  nodeEnv: string;
+  nodeEnv: "development" | "test" | "production";
   isProduction: boolean;
   port: number;
   mongoUri: string;
-  corsOrigin: string;
   clientUrl: string;
+  corsOrigin: string;
+  corsOrigins: string[];
   jwt: JwtConfig;
   sslCommerz: SslCommerzConfig;
   gemini: GeminiConfig;
 }
 
+const REQUIRED_MONGO_ERROR = "Missing required environment variable: MONGO_URI";
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.string().optional(),
+  MONGO_URI: z.string({ error: REQUIRED_MONGO_ERROR }).min(1, { error: REQUIRED_MONGO_ERROR }),
+  CORS_ORIGIN: z.string().optional(),
+  CORS_ORIGINS: z.string().optional(),
+  CLIENT_URL: z.string().default("http://localhost:3000"),
+  JWT_SECRET: z.string().optional(),
+  JWT_EXPIRES_IN: z.string().default("7d"),
+  SSLCOMMERZ_STORE_ID: z.string().optional(),
+  SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
+  SSLCOMMERZ_IS_SANDBOX: z.string().optional(),
+  SSLCOMMERZ_BASE_URL: z.string().optional(),
+  SSLCOMMERZ_SUCCESS_URL: z.string().optional(),
+  SSLCOMMERZ_FAIL_URL: z.string().optional(),
+  SSLCOMMERZ_CANCEL_URL: z.string().optional(),
+  SSLCOMMERZ_IPN_URL: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default("gemini-2.0-flash"),
+});
+
 const parseBoolean = (value: string | undefined, fallback: boolean): boolean => {
-  if (value === undefined || value.trim() === "") return fallback;
-  const normalized = value.trim().toLowerCase();
-  return ["true", "1", "yes", "on"].includes(normalized);
+  if (!value || value.trim() === "") return fallback;
+  return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
 };
 
 const parsePort = (value: string | undefined, fallback: number): number => {
   if (!value || value.trim() === "") return fallback;
   const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 && parsed < 65536
-    ? parsed
-    : fallback;
+  return Number.isInteger(parsed) && parsed > 0 && parsed < 65536 ? parsed : fallback;
 };
 
 /**
- * Pure builder kept separate from process.env so configuration can be tested
- * without relying on a real .env file.
+ * Pure, validated builder kept separate from process.env so configuration can
+ * be tested without a real .env file.
  */
 export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
-  const mongoUri = env.MONGO_URI;
-  if (!mongoUri || mongoUri.trim() === "") {
-    throw new Error("Missing required environment variable: MONGO_URI");
-  }
-
-  const clientUrl = env.CLIENT_URL ?? "http://localhost:3000";
-  const isSandbox = parseBoolean(env.SSLCOMMERZ_IS_SANDBOX, true);
+  const parsed = envSchema.parse(env);
+  const corsOrigins = parseList(parsed.CORS_ORIGINS ?? parsed.CORS_ORIGIN ?? parsed.CLIENT_URL);
+  const isSandbox = parseBoolean(parsed.SSLCOMMERZ_IS_SANDBOX, true);
 
   return {
-    nodeEnv: env.NODE_ENV ?? "development",
-    isProduction: env.NODE_ENV === "production",
-    port: parsePort(env.PORT, 5000),
-    mongoUri,
-    clientUrl,
-    corsOrigin: env.CORS_ORIGIN ?? clientUrl,
+    nodeEnv: parsed.NODE_ENV,
+    isProduction: parsed.NODE_ENV === "production",
+    port: parsePort(parsed.PORT, 5000),
+    mongoUri: parsed.MONGO_URI,
+    clientUrl: parsed.CLIENT_URL,
+    corsOrigin: corsOrigins[0] ?? parsed.CLIENT_URL,
+    corsOrigins: corsOrigins.length > 0 ? corsOrigins : [parsed.CLIENT_URL],
     jwt: {
-      secret: env.JWT_SECRET,
-      expiresIn: env.JWT_EXPIRES_IN ?? "7d",
+      secret: parsed.JWT_SECRET,
+      expiresIn: parsed.JWT_EXPIRES_IN,
     },
     sslCommerz: {
-      storeId: env.SSLCOMMERZ_STORE_ID,
-      storePassword: env.SSLCOMMERZ_STORE_PASSWORD,
+      storeId: parsed.SSLCOMMERZ_STORE_ID,
+      storePassword: parsed.SSLCOMMERZ_STORE_PASSWORD,
       isSandbox,
       baseUrl:
-        env.SSLCOMMERZ_BASE_URL ??
-        (isSandbox
-          ? "https://sandbox.sslcommerz.com"
-          : "https://secure.sslcommerz.com"),
-      successUrl: env.SSLCOMMERZ_SUCCESS_URL ?? `${clientUrl}/payment/success`,
-      failUrl: env.SSLCOMMERZ_FAIL_URL ?? `${clientUrl}/payment/fail`,
-      cancelUrl: env.SSLCOMMERZ_CANCEL_URL ?? `${clientUrl}/payment/cancel`,
-      ipnUrl: env.SSLCOMMERZ_IPN_URL,
+        parsed.SSLCOMMERZ_BASE_URL ??
+        (isSandbox ? "https://sandbox.sslcommerz.com" : "https://securepay.sslcommerz.com"),
+      successUrl: parsed.SSLCOMMERZ_SUCCESS_URL ?? `${parsed.CLIENT_URL}/payment/success`,
+      failUrl: parsed.SSLCOMMERZ_FAIL_URL ?? `${parsed.CLIENT_URL}/payment/fail`,
+      cancelUrl: parsed.SSLCOMMERZ_CANCEL_URL ?? `${parsed.CLIENT_URL}/payment/cancel`,
+      ipnUrl: parsed.SSLCOMMERZ_IPN_URL,
     },
     gemini: {
-      apiKey: env.GEMINI_API_KEY,
-      model: env.GEMINI_MODEL ?? "gemini-2.0-flash",
+      apiKey: parsed.GEMINI_API_KEY,
+      model: parsed.GEMINI_MODEL,
     },
   };
 };
 
 /** Fail fast at the point of use for secrets that must not be defaulted. */
-export const requireConfigValue = (
-  value: string | undefined,
-  name: string,
-): string => {
+export const requireConfigValue = (value: string | undefined, name: string): string => {
   if (!value || value.trim() === "") {
     throw new Error(`Missing required environment variable: ${name}`);
   }

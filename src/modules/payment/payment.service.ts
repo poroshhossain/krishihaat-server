@@ -13,10 +13,7 @@ export const paymentService = {
     return Payment.findById(id).populate("orderId").exec();
   },
 
-  updateById(
-    id: string,
-    data: Partial<PaymentDoc>,
-  ): Promise<PaymentDoc | null> {
+  updateById(id: string, data: Partial<PaymentDoc>): Promise<PaymentDoc | null> {
     return Payment.findByIdAndUpdate(id, data, { new: true }).exec();
   },
 

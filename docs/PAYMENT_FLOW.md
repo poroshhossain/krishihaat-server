@@ -5,12 +5,12 @@
 
 ## 1. Facts confirmed from SSLCommerz v4 documentation
 
-| Operation | Sandbox endpoint | Notes |
-|---|---|---|
-| Create session | `POST https://sandbox.sslcommerz.com/gwprocess/v4/api.php` | Returns `GatewayPageURL`, `sessionkey`, `status` |
-| Validate transaction | `GET https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php?val_id=…&store_id=…&store_passwd=…&v=1&format=json` | `status`: `VALID` (first call), `VALIDATED` (repeat call), `INVALID_TRANSACTION` |
-| Transaction query (reconciliation) | `GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?tran_id=…` | Lists attempts/status when callbacks are lost |
-| IPN integrity | `verify_sign` + `verify_key` posted by gateway | Must recompute hash before trusting fields |
+| Operation                          | Sandbox endpoint                                                                                                              | Notes                                                                            |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Create session                     | `POST https://sandbox.sslcommerz.com/gwprocess/v4/api.php`                                                                    | Returns `GatewayPageURL`, `sessionkey`, `status`                                 |
+| Validate transaction               | `GET https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php?val_id=…&store_id=…&store_passwd=…&v=1&format=json` | `status`: `VALID` (first call), `VALIDATED` (repeat call), `INVALID_TRANSACTION` |
+| Transaction query (reconciliation) | `GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?tran_id=…`                                 | Lists attempts/status when callbacks are lost                                    |
+| IPN integrity                      | `verify_sign` + `verify_key` posted by gateway                                                                                | Must recompute hash before trusting fields                                       |
 
 - Live validation host is `https://securepay.sslcommerz.com` (live base host: `https://securepay.sslcommerz.com`).
 - **Config correction needed:** Phase 1 `.env.example` uses `https://secure.sslcommerz.com` for the live default. It should be `https://securepay.sslcommerz.com`. Not changed in this documentation-only phase.
@@ -54,6 +54,7 @@ Three independent guards make repeated IPN + redirect + manual retries safe:
 3. **Validation API status** — `VALIDATED` means we (or the gateway) already validated this `val_id`; combined with (1) and (2) it is a no-op, not a second fulfillment.
 
 Additional rules:
+
 - The callback handler must be safe to call concurrently (two requests at once). The unique index plus conditional updates serialize the outcome; a duplicate-key error is treated as "already processed", not a 500.
 - `valId` is stored only for valid payments.
 - Failed/cancelled callbacks must not be able to flip an already-paid order back to unpaid.
@@ -83,19 +84,24 @@ await mongoose.connection.transaction(async (session) => {
   if (!batch) throw new ConflictError("Insufficient stock or batch closed");
 
   // 3. Create the immutable payment record (unique tranId is the backstop).
-  await Payment.create([{
-    orderId: order._id,
-    batchId: batch._id,
-    tranId: order.tranId,
-    valId: validated.val_id,
-    amount: order.totalAmount,
-    currency: "BDT",
-    status: "VALID",
-    cardType: validated.card_type,
-    buyerEmail: order.buyerEmail,
-    operatorEmail: order.operatorEmail,
-    cropName: order.cropName,
-  }], { session });
+  await Payment.create(
+    [
+      {
+        orderId: order._id,
+        batchId: batch._id,
+        tranId: order.tranId,
+        valId: validated.val_id,
+        amount: order.totalAmount,
+        currency: "BDT",
+        status: "VALID",
+        cardType: validated.card_type,
+        buyerEmail: order.buyerEmail,
+        operatorEmail: order.operatorEmail,
+        cropName: order.cropName,
+      },
+    ],
+    { session },
+  );
 });
 ```
 
@@ -105,11 +111,11 @@ If any step throws, the transaction aborts: the order is not marked paid, stock 
 
 ## 5. Alternative strategies (decision A6)
 
-| Strategy | Pros | Cons |
-|---|---|---|
+| Strategy                                              | Pros                               | Cons                                                                                |
+| ----------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------- |
 | Deduct only on validated payment — **CONFIRMED (A6)** | Simple; no abandoned-order cleanup | Multiple users can order the last kg; charged orders may fail stock check → refunds |
-| Reserve stock at order creation with TTL expiry | No oversell at checkout | Adds a reservation field/TTL (beyond documented schema); needs release job |
-| Reserve at payment initiation, confirm on validation | Short reservation window | Still needs reservation field and cleanup |
+| Reserve stock at order creation with TTL expiry       | No oversell at checkout            | Adds a reservation field/TTL (beyond documented schema); needs release job          |
+| Reserve at payment initiation, confirm on validation  | Short reservation window           | Still needs reservation field and cleanup                                           |
 
 Confirmed approach: keep the documented rule with a validation-time availability recheck. The remaining work is to define the explicit refund/compensation path (A10) for the charged-but-out-of-stock case; no reservation field will be introduced.
 

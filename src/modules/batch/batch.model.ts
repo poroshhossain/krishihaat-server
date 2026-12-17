@@ -1,11 +1,6 @@
 import { Schema, model, type Model, type Types } from "mongoose";
 
-export const BATCH_STATUSES = [
-  "open",
-  "dispatched",
-  "delivered",
-  "cancelled",
-] as const;
+export const BATCH_STATUSES = ["open", "dispatched", "delivered", "cancelled"] as const;
 
 export type BatchStatus = (typeof BATCH_STATUSES)[number];
 
