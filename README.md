@@ -53,15 +53,16 @@ The admin account is created through BetterAuth and then assigned `role: "admin"
 
 Runtime dependencies (from `package.json`):
 
-| Package    | Version    | Purpose                                              |
-| ---------- | ---------- | ---------------------------------------------------- |
-| `express`  | `^5.3.0`   | HTTP server and routing                              |
-| `mongoose` | `^9.13.6`  | MongoDB object modelling (all 5 collection models)   |
-| `mongodb`  | `^7.10.1`  | MongoDB driver used by Mongoose                      |
-| `cors`     | `^2.8.6`   | Cross-origin resource sharing for the Next.js client |
-| `dotenv`   | `^18.0.10` | Loads `.env` configuration                           |
-| `helmet`   | `^9.0.0`   | Security HTTP headers                                |
-| `zod`      | `^4.6.7`   | Request and environment validation schemas           |
+| Package         | Version    | Purpose                                              |
+| --------------- | ---------- | ---------------------------------------------------- |
+| `express`       | `^5.3.0`   | HTTP server and routing                              |
+| `mongoose`      | `^9.13.6`  | MongoDB object modelling (all 5 collection models)   |
+| `mongodb`       | `^7.10.1`  | MongoDB driver used by Mongoose                      |
+| `cors`          | `^2.8.6`   | Cross-origin resource sharing for the Next.js client |
+| `dotenv`        | `^18.0.10` | Loads `.env` configuration                           |
+| `helmet`        | `^9.0.0`   | Security HTTP headers                                |
+| `zod`           | `^4.6.7`   | Request and environment validation schemas           |
+| `@google/genai` | `^3.11.1`  | Official Google Gemini SDK for the Harvest Assistant |
 
 Dev dependencies:
 
@@ -121,8 +122,10 @@ Environment variables (see `.env.example` for the full template):
 | `SSLCOMMERZ_FAIL_URL`       | `http://localhost:5000/api/payments/fail`     | Failure callback — Express server                     |
 | `SSLCOMMERZ_CANCEL_URL`     | `http://localhost:5000/api/payments/cancel`   | Cancel callback — Express server                      |
 | `SSLCOMMERZ_IPN_URL`        | `https://host/api/payments/ipn`               | Optional IPN callback                                 |
-| `GEMINI_API_KEY`            | `<gemini key>`                                | Google Gemini API key (Phase 5)                       |
-| `GEMINI_MODEL`              | `gemini-2.0-flash`                            | Gemini model name                                     |
+| `GEMINI_API_KEY`            | `<gemini key>`                                | Server-only Google Gemini API key                     |
+| `GEMINI_MODEL`              | `gemini-4-hydrogen`                           | Current Gemini model used by `@google/genai`          |
+| `AI_RATE_LIMIT_MAX`         | `10`                                          | Max assistant requests per user per window            |
+| `AI_RATE_LIMIT_WINDOW_MS`   | `3600000`                                     | Rate-limit window in milliseconds                     |
 
 ## Authentication & authorization
 
@@ -180,7 +183,7 @@ npm run format:check # prettier --check .
 npm run format      # prettier --write .
 ```
 
-Current suite (141 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
+Current suite (149 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
 
 ## Phase status
 
@@ -235,6 +238,6 @@ Executed and passing in this repository:
 | `npm run dev`          | Started with a temporary MongoDB instance; `GET /api/health` returned `200 {"status":"ok"}` |
 | `npm run typecheck`    | Exit 0                                                                                      |
 | `npm run build`        | Exit 0; `dist/` contains no test files                                                      |
-| `npm test`             | 141 passed, 0 failed (includes replica-set MongoDB, JWT/JWKS, payment and admin tests)      |
+| `npm test`             | 149 passed, 0 failed (includes replica-set MongoDB, JWT/JWKS, payment, admin and AI tests)  |
 | `npm run lint`         | Exit 0                                                                                      |
 | `npm run format:check` | All matched files formatted                                                                 |

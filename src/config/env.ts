@@ -26,6 +26,8 @@ export interface SslCommerzConfig {
 export interface GeminiConfig {
   apiKey?: string;
   model: string;
+  rateLimitMax: number;
+  rateLimitWindowMs: number;
 }
 
 export interface AppConfig {
@@ -64,7 +66,9 @@ const envSchema = z.object({
   SSLCOMMERZ_CANCEL_URL: z.string().optional(),
   SSLCOMMERZ_IPN_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-2.0-flash"),
+  GEMINI_MODEL: z.string().default("gemini-4-hydrogen"),
+  AI_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+  AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(3600000),
 });
 
 const parseBoolean = (value: string | undefined, fallback: boolean): boolean => {
@@ -119,6 +123,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     gemini: {
       apiKey: parsed.GEMINI_API_KEY,
       model: parsed.GEMINI_MODEL,
+      rateLimitMax: parsed.AI_RATE_LIMIT_MAX,
+      rateLimitWindowMs: parsed.AI_RATE_LIMIT_WINDOW_MS,
     },
   };
 };

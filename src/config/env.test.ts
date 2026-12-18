@@ -25,7 +25,9 @@ describe("loadConfig", () => {
     assert.deepEqual(config.auth.algorithms, ["EdDSA"]);
     assert.equal(config.sslCommerz.isSandbox, true);
     assert.equal(config.sslCommerz.baseUrl, "https://sandbox.sslcommerz.com");
-    assert.equal(config.gemini.model, "gemini-2.0-flash");
+    assert.equal(config.gemini.model, "gemini-4-hydrogen");
+    assert.equal(config.gemini.rateLimitMax, 10);
+    assert.equal(config.gemini.rateLimitWindowMs, 3600000);
   });
 
   it("derives SSLCommerz return URLs from CLIENT_URL", () => {

@@ -80,9 +80,9 @@ Deliverables:
 
 **Done when:** a sandbox payment results in exactly one payment record, one paid order, one stock decrement — repeatedly and under concurrency.
 
-## 6. Phase 5 — AI (stateless)
+## 6. Phase 5 — AI (stateless) — implemented
 
-**Inputs needed:** A13 (use cases, prompts, roles, response format).
+**A13 resolved:** buyer-facing Harvest Assistant with a KrishiHaat-specific system instruction, structured JSON output, real MongoDB batch search and a documented frontend contract (`AI_ASSISTANT_API.md`).
 
 Deliverables:
 

@@ -6,6 +6,7 @@ export type ErrorCode =
   | "CONFLICT"
   | "VALIDATION_ERROR"
   | "PAYMENT_ERROR"
+  | "AI_ERROR"
   | "INTERNAL_ERROR";
 
 /** Base class for every error we intentionally send to an API client. */
@@ -67,5 +68,12 @@ export class ValidationError extends AppError {
 export class PaymentError extends AppError {
   constructor(message = "Payment processing failed", details?: unknown) {
     super(message, 502, "PAYMENT_ERROR", details);
+  }
+}
+
+/** Gemini/AI failure or free-tier throttling. */
+export class AiError extends AppError {
+  constructor(message = "Harvest assistant is unavailable", statusCode = 502) {
+    super(message, statusCode, "AI_ERROR");
   }
 }

@@ -107,9 +107,9 @@ Payment integration helpers: `orderService.findByTranId()` and `paymentService.f
 - `GET /api/payments`, `GET /api/payments/:id` — authenticated and role-scoped. No `PATCH`/`DELETE` routes: transaction records are immutable.
 - Full lifecycle, idempotency and tests: see `PAYMENT_FLOW.md`.
 
-### 3.6 AI (`src/modules/ai`)
+### 3.6 AI (`src/modules/ai`) — implemented
 
-- `POST /api/ai/insights` — accepts a bounded prompt/topic, calls Google Gemini server-side with the API key from env, returns the generated text. **No database write** (D-03). Roles, prompt templates, and response shape are A13.
+- `POST /api/ai/harvest-assistant` — buyer only. Strict Zod message (3–500 chars) + per-user rate limit. Gemini extracts an intent, the server queries **real open batches** from MongoDB (crop, district, harvest month, quantity/availability), then Gemini ranks and explains only those supplied records. Response: `{ answer, intent, batches[{ id, link, ...actual batch fields }], meta }`. No database writes; no API key or raw provider error exposed. Full frontend contract: [AI_ASSISTANT_API.md](./AI_ASSISTANT_API.md).
 
 ### 3.7 Admin (`src/modules/admin`) — implemented
 
