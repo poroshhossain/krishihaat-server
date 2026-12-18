@@ -11,8 +11,4 @@ export const userService = {
       runValidators: true,
     }).exec();
   },
-
-  setVerification(id: string, isVerified: boolean): Promise<UserDoc | null> {
-    return User.findByIdAndUpdate(id, { isVerified }, { returnDocument: "after" }).exec();
-  },
 };

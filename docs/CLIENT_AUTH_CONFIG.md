@@ -98,7 +98,7 @@ Every protected REST call must send `Authorization: Bearer <JWT>`. The backend r
 ## Role lifecycle
 
 1. Registration creates a user with `role: "user"`, `isVerified: false`.
-2. An admin uses `PATCH /api/users/:id/verify` with `{ "isVerified": true }` (server-side, admin-only).
+2. An admin uses `PATCH /api/admin/users/:id/verify` with `{ "isVerified": true }` (or `false` to unverify) — server-side, admin-only.
 3. Only then can that operator create/manage batches.
 
 The backend reads `role` and `isVerified` from the database on **every** request; token role claims (if any) are ignored. A demotion takes effect immediately without waiting for token expiry.

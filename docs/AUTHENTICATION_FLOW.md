@@ -5,14 +5,14 @@
 
 ## 1. Division of responsibility
 
-| Concern                                                                                                                                | Owner                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Signup, login, sessions, password handling                                                                                             | `krishihaat-client` via Better Auth + MongoDB adapter           |
-| User document in the singular `user` collection (`additionalFields`: `role`, `phone`, `district`, `address`, `farmName`, `isVerified`) | Better Auth adapter on the client                               |
-| JWT issuance                                                                                                                           | Client's Better Auth JWT plugin (`authClient.token()`)          |
-| JWKS publication                                                                                                                       | Client's Better Auth (`/api/auth/jwks`)                         |
-| JWT verification, role/ownership enforcement                                                                                           | **`krishihaat-server`**                                         |
-| Admin bootstrap and operator verification                                                                                              | Client UI + server admin endpoint `PATCH /api/users/:id/verify` |
+| Concern                                                                                                                                | Owner                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Signup, login, sessions, password handling                                                                                             | `krishihaat-client` via Better Auth + MongoDB adapter                 |
+| User document in the singular `user` collection (`additionalFields`: `role`, `phone`, `district`, `address`, `farmName`, `isVerified`) | Better Auth adapter on the client                                     |
+| JWT issuance                                                                                                                           | Client's Better Auth JWT plugin (`authClient.token()`)                |
+| JWKS publication                                                                                                                       | Client's Better Auth (`/api/auth/jwks`)                               |
+| JWT verification, role/ownership enforcement                                                                                           | **`krishihaat-server`**                                               |
+| Admin bootstrap and operator verification                                                                                              | Client UI + server admin endpoint `PATCH /api/admin/users/:id/verify` |
 
 ## 2. Verified signing configuration
 
@@ -70,15 +70,15 @@ Invalid/missing token → `401 UNAUTHORIZED`. Valid token with wrong role → `4
 
 ## 5. Role matrix
 
-| Resource                                   | `user`              | `operator`                                          | `admin`             |
-| ------------------------------------------ | ------------------- | --------------------------------------------------- | ------------------- |
-| Own profile (`/api/users/me`)              | read/update         | read/update                                         | read all            |
-| Verify operators (`/api/users/:id/verify`) | —                   | —                                                   | yes                 |
-| Crops                                      | read                | read                                                | full CRUD           |
-| Batches                                    | read                | create/manage **own**, only when verified           | manage all          |
-| Orders                                     | create/read **own** | read orders on **own batches**, update their status | read all            |
-| Payments                                   | read **own**        | read related to own batches                         | read all            |
-| AI insights                                | not yet implemented | not yet implemented                                 | not yet implemented |
+| Resource                                         | `user`              | `operator`                                          | `admin`             |
+| ------------------------------------------------ | ------------------- | --------------------------------------------------- | ------------------- |
+| Own profile (`/api/users/me`)                    | read/update         | read/update                                         | read all            |
+| Verify operators (`/api/admin/users/:id/verify`) | —                   | —                                                   | yes                 |
+| Crops                                            | read                | read                                                | full CRUD           |
+| Batches                                          | read                | create/manage **own**, only when verified           | manage all          |
+| Orders                                           | create/read **own** | read orders on **own batches**, update their status | read all            |
+| Payments                                         | read **own**        | read related to own batches                         | read all            |
+| AI insights                                      | not yet implemented | not yet implemented                                 | not yet implemented |
 
 Ownership is enforced as a **query filter** (`Order.find({ buyerEmail })`, `Batch.findOneAndUpdate({ _id, operatorEmail })`) and additionally by `requireBatchOwnership` / `requireOrderOwnership` middleware. A failed ownership check yields `403` for mutation attempts and `404` for reads of another party's records.
 
@@ -105,4 +105,4 @@ Ownership is enforced as a **query filter** (`Order.find({ buyerEmail })`, `Batc
 
 `src/validation.test.ts` asserts privileged fields are rejected by strict schemas. `src/app.test.ts` checks protected routes return 401 while public catalog/health reads stay open. `src/database.test.ts` asserts ownership-scoped queries isolate operators and buyers.
 
-Full suite: 132 tests passing (see README for the current count).
+Full suite: 141 tests passing (see README for the current count).

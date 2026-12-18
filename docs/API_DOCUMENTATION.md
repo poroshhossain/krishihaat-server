@@ -24,9 +24,11 @@
 | GET    | `/health`                          | public             | —                                                 | Liveness                                      |
 | GET    | `/api/users/me`                    | yes                | all                                               | Own profile                                   |
 | PATCH  | `/api/users/me`                    | yes                | all                                               | Update own profile (no role/isVerified)       |
-| GET    | `/api/users`                       | yes                | admin                                             | List users / verification queue               |
-| GET    | `/api/users/:id`                   | yes                | admin                                             | User detail                                   |
-| PATCH  | `/api/users/:id/verify`            | yes                | admin                                             | Set operator `isVerified: true`               |
+| GET    | `/api/admin/users`                 | yes                | admin                                             | List users / verification queue               |
+| PATCH  | `/api/admin/users/:id/verify`      | yes                | admin                                             | Verify / unverify an operator                 |
+| GET    | `/api/admin/batches`               | yes                | admin                                             | All batches with sold/total + operator/crop   |
+| GET    | `/api/admin/payments`              | yes                | admin                                             | All payment records                           |
+| GET    | `/api/admin/stats`                 | yes                | admin                                             | Counts, VALID revenue, chart dataset          |
 | GET    | `/api/crops`                       | public             | —                                                 | Browse crops                                  |
 | GET    | `/api/crops/:id`                   | public             | —                                                 | Crop detail                                   |
 | POST   | `/api/crops`                       | yes                | admin                                             | Create crop                                   |
@@ -63,8 +65,7 @@
 
 - `GET /api/users/me` → own `UserDoc` (minus nothing sensitive exists in the model; never return tokens).
 - `PATCH /api/users/me` — allowed: `name`, `phone`, `district`, `address`, `farmName`, `image`. Forbidden: `role`, `isVerified`, `email`, `emailVerified`. Updating `farmName` as a non-operator is **[ASSUMPTION]**.
-- `GET /api/users` — admin; filters `role`, `isVerified`, `district`, pagination.
-- `PATCH /api/users/:id/verify` — admin; body `{ "isVerified": true }` only; un-verifying is **[ASSUMPTION]**.
+- `GET /api/users/me`, `PATCH /api/users/me` — authenticated profile only. Privileged user management moved to `/api/admin/*`.
 
 ### 3.2 Crops (`src/modules/crop`) — implemented
 
@@ -109,6 +110,16 @@ Payment integration helpers: `orderService.findByTranId()` and `paymentService.f
 ### 3.6 AI (`src/modules/ai`)
 
 - `POST /api/ai/insights` — accepts a bounded prompt/topic, calls Google Gemini server-side with the API key from env, returns the generated text. **No database write** (D-03). Roles, prompt templates, and response shape are A13.
+
+### 3.7 Admin (`src/modules/admin`) — implemented
+
+All five routes require `verifyToken → verifyUser → verifyAdmin` (401 unauthenticated, 403 non-admin).
+
+- `GET /api/admin/users` — filters `?role=` and `?isVerified=true|false`; explicit field whitelist means password hashes, sessions, tokens and other Better Auth secrets are never returned.
+- `PATCH /api/admin/users/:id/verify` — body `{ "isVerified": boolean }`; verifies or un-verifies **operators only** (non-operator → 409, invalid id → 400).
+- `GET /api/admin/batches` — `?status=` filter; aggregation with `$lookup` to `crops` and `user`, projecting operator, crop, `soldKg` (`totalKg - availableKg`) and `totalKg`.
+- `GET /api/admin/payments` — `?status=` filter; projects `tranId`, buyer, operator, crop, amount, method (`cardType`) and date.
+- `GET /api/admin/stats` — MongoDB aggregations: total users, total operators, waiting-for-verification, total batches, **VALID-only** revenue and one chart dataset (`[{ label: "YYYY-MM", revenue }]`) built with `$match`/`$group`/`$sum`. Existing indexes (`role_1_isVerified_1`, `status_1_createdAt_-1`) support these queries.
 
 ## 4. Contract consistency with `krishihaat-client`
 

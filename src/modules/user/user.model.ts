@@ -82,7 +82,9 @@ export const BD_DISTRICTS = [
   "Sylhet",
 ] as const;
 
-export type UserRole = "user" | "operator" | "admin";
+export const USER_ROLES = ["user", "operator", "admin"] as const;
+
+export type UserRole = (typeof USER_ROLES)[number];
 
 export interface UserDoc {
   // _id: ObjectId is generated automatically by MongoDB/Mongoose.
