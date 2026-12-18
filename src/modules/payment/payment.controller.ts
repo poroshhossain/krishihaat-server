@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { paginationSchema, type PaginationQuery } from "../../utils/pagination.js";
 import { paymentService } from "./payment.service.js";
 
 const scopeFor = (req: Request) => {
@@ -17,6 +18,12 @@ export const paymentController = {
   async create(req: Request, res: Response): Promise<Response> {
     const payment = await paymentService.create(req.body);
     return res.status(201).json(payment);
+  },
+
+  async findMine(req: Request, res: Response): Promise<Response> {
+    if (!req.auth) return res.status(401).json({ message: "Authentication required" });
+    const query = (res.locals.validatedQuery ?? paginationSchema.parse({})) as PaginationQuery;
+    return res.json(await paymentService.findPageByBuyer(req.auth.email, query));
   },
 
   async findAll(req: Request, res: Response): Promise<Response> {

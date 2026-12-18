@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
+import { ConflictError, ForbiddenError, NotFoundError } from "../../errors/AppError.js";
+import { paginationSchema, type PaginationQuery } from "../../utils/pagination.js";
 import { Batch } from "../batch/batch.model.js";
 import { orderService } from "./order.service.js";
+
+const pageQuery = (res: Response): PaginationQuery =>
+  (res.locals.validatedQuery ?? paginationSchema.parse({})) as PaginationQuery;
 
 const scopeFor = (req: Request) => {
   const email = req.auth?.email ?? "";
@@ -17,17 +22,31 @@ const scopeFor = (req: Request) => {
 
 export const orderController = {
   async create(req: Request, res: Response): Promise<Response> {
-    const batch = await Batch.findById(req.body.batchId).exec();
-    if (!batch) return res.status(404).json({ message: "Batch not found" });
-    if (batch.status !== "open") {
-      return res.status(409).json({ message: "Batch is not open for orders" });
-    }
-    if (req.body.quantityKg < batch.minOrderKg) {
-      return res.status(400).json({
-        message: `Minimum order is ${batch.minOrderKg} kg`,
-      });
+    if (req.auth?.role !== "user") {
+      throw new ForbiddenError("Only buyers can place orders");
     }
 
+    const { batchId, quantityKg } = req.body;
+    const batch = await Batch.findById(batchId).exec();
+    if (!batch) throw new NotFoundError("Batch not found");
+    if (batch.status !== "open") {
+      throw new ConflictError("Batch is not open for orders");
+    }
+    if (batch.harvestDate.getTime() <= Date.now()) {
+      throw new ConflictError("Harvest date has passed");
+    }
+    if (batch.availableKg <= 0) {
+      throw new ConflictError("Batch is sold out");
+    }
+    if (quantityKg < batch.minOrderKg) {
+      throw new ConflictError(`Minimum order is ${batch.minOrderKg} kg`);
+    }
+    if (quantityKg > batch.availableKg) {
+      throw new ConflictError(`Only ${batch.availableKg} kg are available`);
+    }
+
+    // Every money/identity field below is server-controlled; the client may
+    // only supply the batch, quantity and delivery details.
     const order = await orderService.createForBuyer(
       {
         batchId: batch._id,
@@ -37,7 +56,7 @@ export const orderController = {
         harvestDate: batch.harvestDate,
         operatorEmail: batch.operatorEmail,
         farmName: batch.farmName,
-        quantityKg: req.body.quantityKg,
+        quantityKg,
         pricePerKg: batch.pricePerKg,
         deliveryCharge: batch.deliveryCharge,
         buyerPhone: req.body.buyerPhone,
@@ -45,9 +64,18 @@ export const orderController = {
         deliveryDistrict: req.body.deliveryDistrict,
         tranId: `KH-${randomUUID()}`,
       },
-      { name: req.auth?.name ?? "", email: req.auth?.email ?? "" },
+      { name: req.auth.name, email: req.auth.email },
     );
     return res.status(201).json(order);
+  },
+
+  async findMine(req: Request, res: Response): Promise<Response> {
+    if (!req.auth) throw new ForbiddenError("Authentication required");
+    return res.json(await orderService.findPageByBuyer(req.auth.email, pageQuery(res)));
+  },
+
+  async findBatchOrders(req: Request, res: Response): Promise<Response> {
+    return res.json(await orderService.findPageByBatch(String(req.params.id), pageQuery(res)));
   },
 
   async findAll(req: Request, res: Response): Promise<Response> {
@@ -60,9 +88,9 @@ export const orderController = {
       req.auth?.role === "user"
         ? await orderService.findByIdForBuyer(id, req.auth.email)
         : await orderService.findById(id);
-    if (!order) return res.status(404).json({ message: "Order not found" });
+    if (!order) throw new NotFoundError("Order not found");
     if (req.auth?.role === "operator" && order.operatorEmail !== req.auth.email) {
-      return res.status(404).json({ message: "Order not found" });
+      throw new NotFoundError("Order not found");
     }
     return res.json(order);
   },
@@ -71,7 +99,7 @@ export const orderController = {
     const order = await orderService.updateById(String(req.params.id), {
       status: req.body.status,
     });
-    if (!order) return res.status(404).json({ message: "Order not found" });
+    if (!order) throw new NotFoundError("Order not found");
     return res.json(order);
   },
 };

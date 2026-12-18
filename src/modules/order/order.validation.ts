@@ -8,7 +8,7 @@ import { ORDER_STATUSES } from "./order.model.js";
 export const createOrderSchema = z
   .object({
     batchId: z.string().regex(/^[0-9a-fA-F]{24}$/),
-    quantityKg: z.number().positive(),
+    quantityKg: z.number().int().positive(),
     buyerPhone: z.string().optional(),
     deliveryAddress: z.string().optional(),
     deliveryDistrict: z.string().optional(),

@@ -241,6 +241,17 @@ describe("role guards", () => {
     assert.deepEqual(allowed.errors, []);
   });
 
+  it("verifyBuyer allows only the buyer role", async () => {
+    for (const email of ["operator@example.com", "admin@example.com"]) {
+      const context = withRole(email);
+      await run(middlewares.verifyBuyer, context);
+      assert.ok(context.errors[0] instanceof ForbiddenError);
+    }
+    const buyer = withRole("buyer@example.com");
+    await run(middlewares.verifyBuyer, buyer);
+    assert.deepEqual(buyer.errors, []);
+  });
+
   it("verifyOperatorOrAdmin also allows admins", async () => {
     const context = withRole("admin@example.com");
     await run(middlewares.verifyOperatorOrAdmin, context);

@@ -20,6 +20,7 @@ export interface AuthMiddlewares {
   verifyUser: RequestHandler;
   /** Authenticate only when a Bearer header is present; public otherwise. */
   optionalAuth: RequestHandler;
+  verifyBuyer: RequestHandler;
   verifyOperator: RequestHandler;
   verifyOperatorOrAdmin: RequestHandler;
   verifyAdmin: RequestHandler;
@@ -107,6 +108,18 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
     });
   };
 
+  const verifyBuyer: RequestHandler = (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.auth) {
+      next(new UnauthorizedError());
+      return;
+    }
+    if (req.auth.role !== "user") {
+      next(new ForbiddenError("Buyer access required"));
+      return;
+    }
+    next();
+  };
+
   const verifyOperator: RequestHandler = (
     req: Request,
     _res: Response,
@@ -159,6 +172,7 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
     verifyToken,
     verifyUser,
     optionalAuth,
+    verifyBuyer,
     verifyOperator,
     verifyOperatorOrAdmin,
     verifyAdmin,
@@ -171,6 +185,7 @@ export const {
   verifyToken,
   verifyUser,
   optionalAuth,
+  verifyBuyer,
   verifyOperator,
   verifyOperatorOrAdmin,
   verifyAdmin,

@@ -180,7 +180,7 @@ npm run format:check # prettier --check .
 npm run format      # prettier --write .
 ```
 
-Current suite (110 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
+Current suite (120 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
 
 ## Phase status
 
@@ -235,6 +235,6 @@ Executed and passing in this repository:
 | `npm run dev`          | Started with a temporary MongoDB instance; `GET /api/health` returned `200 {"status":"ok"}` |
 | `npm run typecheck`    | Exit 0                                                                                      |
 | `npm run build`        | Exit 0; `dist/` contains no test files                                                      |
-| `npm test`             | 110 passed, 0 failed (includes in-memory MongoDB, JWT/JWKS, crop and batch endpoint tests)  |
+| `npm test`             | 120 passed, 0 failed (includes in-memory MongoDB, JWT/JWKS, crop, batch and order tests)    |
 | `npm run lint`         | Exit 0                                                                                      |
 | `npm run format:check` | All matched files formatted                                                                 |
