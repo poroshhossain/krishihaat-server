@@ -26,7 +26,7 @@ export const paymentService = {
   },
 
   updateById(id: string, data: Partial<PaymentDoc>): Promise<PaymentDoc | null> {
-    return Payment.findByIdAndUpdate(id, data, { new: true }).exec();
+    return Payment.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
   },
 
   deleteById(id: string): Promise<PaymentDoc | null> {

@@ -49,8 +49,20 @@ const batchSchema = new Schema<BatchDoc>(
       min: 0,
       validate: {
         validator: function (value: number): boolean {
-          const doc = this as unknown as BatchDoc;
-          return Number.isFinite(value) && value <= doc.totalKg;
+          if (!Number.isFinite(value)) return false;
+          const context = this as unknown as {
+            totalKg?: number;
+            getUpdate?: () => Record<string, unknown>;
+          };
+          let totalKg = context.totalKg;
+          // During findOneAndUpdate validation, `this` is the Query, not a doc.
+          if (totalKg === undefined && typeof context.getUpdate === "function") {
+            const update = context.getUpdate();
+            const set = update.$set as Record<string, unknown> | undefined;
+            const candidate = set?.totalKg ?? update.totalKg;
+            if (typeof candidate === "number") totalKg = candidate;
+          }
+          return totalKg === undefined ? true : value <= totalKg;
         },
         message: "availableKg must be finite and cannot exceed totalKg",
       },

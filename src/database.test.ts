@@ -263,13 +263,13 @@ describe("schema validation", () => {
     };
     const batch = await Batch.create(batchData);
 
-    const foreignUpdate = await batchService.updateForOperator(
+    const foreignUpdate = await batchService.updateEditable(
       batch._id.toString(),
       { title: "Hacked" },
       "other@example.com",
     );
     assert.equal(foreignUpdate, null);
-    const ownUpdate = await batchService.updateForOperator(
+    const ownUpdate = await batchService.updateEditable(
       batch._id.toString(),
       { title: "Updated" },
       "owner@example.com",

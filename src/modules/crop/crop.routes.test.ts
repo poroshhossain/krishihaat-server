@@ -377,8 +377,10 @@ describe("DELETE /api/crops/:id", () => {
         {
           cropId: crop._id.toString(),
           title: "Should fail",
+          description: "This crop is inactive",
+          image: "https://example.com/crop.jpg",
           district: "Dhaka",
-          harvestDate: "2026-09-01T00:00:00.000Z",
+          harvestDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
           totalKg: 50,
           pricePerKg: 10,
           minOrderKg: 1,

@@ -73,13 +73,16 @@
 
 Inactive crops are also rejected when creating a new batch (`409`). All failures use the centralized error handler.
 
-### 3.3 Batches (`src/modules/batch`)
+### 3.3 Batches (`src/modules/batch`) — implemented
 
-- `GET /api/batches` — filters `cropId`, `category`, `district`, `status`, `harvestFrom`, `harvestTo`; `status=open` is the default public view.
-- `GET /api/batches/:id`.
-- `POST /api/batches` — body: `cropId`, `title`, `description`, `image`, `district`, `harvestDate`, `totalKg`, `pricePerKg`, `minOrderKg`, `deliveryCharge`. Server copies crop and operator snapshots and sets `availableKg = totalKg`, `status = "open"`. Requires `role=operator && isVerified=true` and an active crop.
-- `PATCH /api/batches/:id` — allowed: `title`, `description`, `image`, `district`, `harvestDate`, `pricePerKg`, `minOrderKg`, `deliveryCharge`, `status`. Forbidden: `availableKg`, `totalKg`, `cropId`, operator snapshots **[ASSUMPTION: allow `totalKg` increase only?]**.
-- `PATCH /api/batches/:id/status` — explicit transitions `open → dispatched → delivered`, `open → cancelled` (A17).
+- `GET /api/batches` — public, server-side search/filter/sort/pagination via `batch.query.service.ts`. Query: `search`, `cropId`, `category`, `district`, `status`, `harvestFrom`, `harvestTo`, `minPrice`, `maxPrice`, `page`, `limit`, `sortBy`, `order`. Response: `{ items, page, limit, total, totalPages }`. Invalid query → `422`.
+- `GET /api/batches/:id`, `GET /api/batches/mine` (operator/admin).
+- `POST /api/batches` — verified operators only. Strict Zod body: `cropId` (active crop), `title`, `description`, `image` (URL), `district` (64 districts), future `harvestDate`, positive `totalKg`/`pricePerKg`/`minOrderKg`, non-negative `deliveryCharge`. Server sets `status: "open"`, `availableKg = totalKg` and copies crop/operator snapshots. Inactive crop → `409`.
+- `PATCH /api/batches/:id` — owner operator/admin, **only open batches**. `totalKg` cannot drop below paid kg; `availableKg = newTotalKg - soldKg` is recomputed server-side. `cropId`, operator identity and `availableKg` are rejected by Zod.
+- `PATCH /api/batches/:id/status` — owner operator/admin. Allowed: `open → dispatched`, `open → cancelled`, `dispatched → delivered`. `delivered`/`cancelled` are final; any other transition → `409`. Cascades: dispatched → confirmed orders become dispatched; delivered → dispatched orders become delivered; cancelled → confirmed orders become cancelled with `paymentStatus: "refund_pending"`.
+- `DELETE /api/batches/:id` — owner operator/admin; `409` when any confirmed/dispatched/delivered order exists.
+- `GET /api/batches/:id/orders` — owner operator or admin only; buyer/other operator → `403`.
+- `GET /api/operator/stats` — verified operators only; MongoDB aggregation returning per-batch `kgSold`, `revenue`, `orders` plus batch snapshot from paid orders.
 
 ### 3.4 Orders (`src/modules/order`)
 

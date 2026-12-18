@@ -7,12 +7,12 @@ export const userService = {
 
   updateProfile(id: string, data: Partial<UserDoc>): Promise<UserDoc | null> {
     return User.findByIdAndUpdate(id, data, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).exec();
   },
 
   setVerification(id: string, isVerified: boolean): Promise<UserDoc | null> {
-    return User.findByIdAndUpdate(id, { isVerified }, { new: true }).exec();
+    return User.findByIdAndUpdate(id, { isVerified }, { returnDocument: "after" }).exec();
   },
 };

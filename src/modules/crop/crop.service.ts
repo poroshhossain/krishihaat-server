@@ -29,7 +29,7 @@ export const cropService = {
 
   updateById(id: string, data: Partial<CropDoc>): Promise<CropDoc | null> {
     return Crop.findByIdAndUpdate(id, data, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).exec();
   },

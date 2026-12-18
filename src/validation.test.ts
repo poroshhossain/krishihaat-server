@@ -20,9 +20,11 @@ describe("request validation blocks privilege escalation", () => {
   it("does not accept server-controlled batch fields", () => {
     const valid = {
       cropId: "507f1f77bcf86cd799439011",
-      title: "Batch",
+      title: "Fresh Batch",
+      description: "A carefully packed harvest",
+      image: "https://example.com/batch.jpg",
       district: "Dhaka",
-      harvestDate: "2026-08-01T00:00:00.000Z",
+      harvestDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
       totalKg: 100,
       pricePerKg: 50,
       minOrderKg: 5,

@@ -8,7 +8,12 @@ import {
 } from "../auth/auth.middleware.js";
 import { batchController } from "./batch.controller.js";
 import { requireBatchOwnership } from "./batch.ownership.js";
-import { createBatchSchema, updateBatchSchema } from "./batch.validation.js";
+import {
+  createBatchSchema,
+  listBatchesQuerySchema,
+  updateBatchSchema,
+  updateBatchStatusSchema,
+} from "./batch.validation.js";
 
 type BatchAuth = Pick<AuthMiddlewares, "verifyToken" | "verifyUser" | "verifyOperatorOrAdmin">;
 
@@ -16,13 +21,21 @@ type BatchAuth = Pick<AuthMiddlewares, "verifyToken" | "verifyUser" | "verifyOpe
 export const createBatchRouter = (auth: BatchAuth): Router => {
   const router = Router();
 
-  router.get("/", batchController.findAll);
+  router.get("/", validate({ query: listBatchesQuerySchema }), batchController.findAll);
   router.get(
     "/mine",
     auth.verifyToken,
     auth.verifyUser,
     auth.verifyOperatorOrAdmin,
     batchController.findMine,
+  );
+  router.get(
+    "/:id/orders",
+    auth.verifyToken,
+    auth.verifyUser,
+    auth.verifyOperatorOrAdmin,
+    requireBatchOwnership,
+    batchController.findOrders,
   );
   router.get("/:id", batchController.findById);
 
@@ -42,6 +55,15 @@ export const createBatchRouter = (auth: BatchAuth): Router => {
     requireBatchOwnership,
     validate({ body: updateBatchSchema }),
     batchController.updateById,
+  );
+  router.patch(
+    "/:id/status",
+    auth.verifyToken,
+    auth.verifyUser,
+    auth.verifyOperatorOrAdmin,
+    requireBatchOwnership,
+    validate({ body: updateBatchStatusSchema }),
+    batchController.changeStatus,
   );
   router.delete(
     "/:id",

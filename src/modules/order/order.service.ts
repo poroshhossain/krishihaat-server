@@ -42,7 +42,7 @@ export const orderService = {
 
   updateById(id: string, data: Partial<OrderDoc>): Promise<OrderDoc | null> {
     return Order.findByIdAndUpdate(id, data, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).exec();
   },
