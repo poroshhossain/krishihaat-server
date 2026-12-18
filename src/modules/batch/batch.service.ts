@@ -7,10 +7,9 @@ import { buildBatchQuery } from "./batch.query.service.js";
 import { listBatchesQuerySchema, type ListBatchesQuery } from "./batch.validation.js";
 
 export interface BatchPage {
-  items: BatchDoc[];
-  page: number;
-  limit: number;
+  batches: BatchDoc[];
   total: number;
+  page: number;
   totalPages: number;
 }
 
@@ -63,10 +62,9 @@ export const batchService = {
       Batch.countDocuments(built.filter as never).exec(),
     ]);
     return {
-      items,
-      page: built.page,
-      limit: built.limit,
+      batches: items,
       total,
+      page: built.page,
       totalPages: Math.ceil(total / built.limit),
     };
   },

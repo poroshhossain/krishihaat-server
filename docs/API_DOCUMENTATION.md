@@ -75,7 +75,7 @@ Inactive crops are also rejected when creating a new batch (`409`). All failures
 
 ### 3.3 Batches (`src/modules/batch`) — implemented
 
-- `GET /api/batches` — public, server-side search/filter/sort/pagination via `batch.query.service.ts`. Query: `search`, `cropId`, `category`, `district`, `status`, `harvestFrom`, `harvestTo`, `minPrice`, `maxPrice`, `page`, `limit`, `sortBy`, `order`. Response: `{ items, page, limit, total, totalPages }`. Invalid query → `422`.
+- `GET /api/batches` — Challenge 1/3 contract. Public, **only `status: open` batches**. Query params: `search` (batch title + crop name), `category`, `district`, `sort` (`price-asc`, `price-desc`, `harvest-asc`), `page` (default `1`), `limit` (default `9`, max `50`). All work happens in MongoDB via `batch.query.service.ts` (`skip`/`limit` + `countDocuments` in `Promise.all`) — no JavaScript-side filtering. Response: `{ batches, total, page, totalPages }`. Invalid params → `422`.
 - `GET /api/batches/:id`, `GET /api/batches/mine` (operator/admin).
 - `POST /api/batches` — verified operators only. Strict Zod body: `cropId` (active crop), `title`, `description`, `image` (URL), `district` (64 districts), future `harvestDate`, positive `totalKg`/`pricePerKg`/`minOrderKg`, non-negative `deliveryCharge`. Server sets `status: "open"`, `availableKg = totalKg` and copies crop/operator snapshots. Inactive crop → `409`.
 - `PATCH /api/batches/:id` — owner operator/admin, **only open batches**. `totalKg` cannot drop below paid kg; `availableKg = newTotalKg - soldKg` is recomputed server-side. `cropId`, operator identity and `availableKg` are rejected by Zod.

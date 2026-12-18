@@ -20,43 +20,30 @@ export const paginate = (page: number, limit: number) => ({
 
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const SORT_MAP: Record<ListBatchesQuery["sort"], QuerySort> = {
+  "price-asc": { pricePerKg: 1 },
+  "price-desc": { pricePerKg: -1 },
+  "harvest-asc": { harvestDate: 1 },
+};
+
 /**
- * Reusable query builder: turns validated query params into a MongoDB filter,
- * sort clause and pagination. No request/response objects are used here.
+ * Reusable server-side query builder: validated params become a MongoDB
+ * filter, sort clause and skip/limit. No JavaScript-side filtering occurs.
+ * Public batches are always restricted to status "open".
  */
 export const buildBatchQuery = (input: ListBatchesQuery): BuiltQuery => {
-  const filter: QueryFilter = {};
+  const filter: QueryFilter = { status: "open" };
 
   if (input.search) {
     const pattern = new RegExp(escapeRegex(input.search), "i");
-    filter.$or = [
-      { title: pattern },
-      { cropName: pattern },
-      { description: pattern },
-      { district: pattern },
-    ];
+    filter.$or = [{ title: pattern }, { cropName: pattern }];
   }
-  if (input.cropId) filter.cropId = input.cropId;
   if (input.category) filter.category = input.category;
   if (input.district) filter.district = input.district;
-  if (input.status) filter.status = input.status;
-
-  if (input.harvestFrom || input.harvestTo) {
-    filter.harvestDate = {
-      ...(input.harvestFrom ? { $gte: input.harvestFrom } : {}),
-      ...(input.harvestTo ? { $lte: input.harvestTo } : {}),
-    };
-  }
-  if (input.minPrice !== undefined || input.maxPrice !== undefined) {
-    filter.pricePerKg = {
-      ...(input.minPrice !== undefined ? { $gte: input.minPrice } : {}),
-      ...(input.maxPrice !== undefined ? { $lte: input.maxPrice } : {}),
-    };
-  }
 
   const sort: QuerySort = {
-    [input.sortBy]: input.order === "asc" ? 1 : -1,
-    _id: 1,
+    ...SORT_MAP[input.sort],
+    _id: 1, // stable tie-breaker for deterministic pagination
   };
 
   return { filter, sort, ...paginate(input.page, input.limit) };

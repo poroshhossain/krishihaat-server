@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CROP_CATEGORIES } from "../crop/crop.model.js";
 import { BD_DISTRICTS } from "../user/user.model.js";
 import { BATCH_STATUSES } from "./batch.model.js";
 
@@ -27,32 +28,17 @@ export const updateBatchSchema = createBatchSchema.partial().omit({ cropId: true
 
 export const updateBatchStatusSchema = z.object({ status: z.enum(BATCH_STATUSES) }).strict();
 
-export const SORT_FIELDS = [
-  "harvestDate",
-  "createdAt",
-  "pricePerKg",
-  "availableKg",
-  "title",
-] as const;
+export const BATCH_SORTS = ["price-asc", "price-desc", "harvest-asc"] as const;
 
+/** Challenge 1/3: only these query params are accepted on the public list. */
 export const listBatchesQuerySchema = z
   .object({
     search: z.string().max(100).optional(),
-    cropId: z
-      .string()
-      .regex(/^[0-9a-fA-F]{24}$/)
-      .optional(),
-    category: z.string().optional(),
+    category: z.enum(CROP_CATEGORIES).optional(),
     district: z.enum(BD_DISTRICTS).optional(),
-    status: z.enum(BATCH_STATUSES).optional(),
-    harvestFrom: z.coerce.date().optional(),
-    harvestTo: z.coerce.date().optional(),
-    minPrice: z.coerce.number().nonnegative().optional(),
-    maxPrice: z.coerce.number().nonnegative().optional(),
+    sort: z.enum(BATCH_SORTS).default("harvest-asc"),
     page: z.coerce.number().int().positive().default(1),
-    limit: z.coerce.number().int().positive().max(100).default(20),
-    sortBy: z.enum(SORT_FIELDS).default("harvestDate"),
-    order: z.enum(["asc", "desc"]).default("asc"),
+    limit: z.coerce.number().int().positive().max(50).default(9),
   })
   .strict();
 

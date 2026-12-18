@@ -214,49 +214,161 @@ after(async () => {
   await mongod.stop();
 });
 
-describe("GET /api/batches — search, filter, sort, pagination", () => {
-  it("returns a paginated envelope and supports filters", async () => {
-    const crop = await createCrop();
-    await createBatchDoc({ title: "Alpha Mango", district: "Dhaka", pricePerKg: 10 });
-    await createBatchDoc({ title: "Beta Rice", district: "Dhaka", pricePerKg: 30 });
+type BatchList = {
+  batches: Array<{
+    _id?: { toString(): string };
+    title: string;
+    cropName: string;
+    category: string;
+    district: string;
+    pricePerKg: number;
+    harvestDate: string;
+    status: string;
+  }>;
+  total: number;
+  page: number;
+  totalPages: number;
+};
+
+const list = async (path: string): Promise<BatchList> => {
+  const response = await call(path);
+  assert.equal(response.status, 200);
+  return response.body as unknown as BatchList;
+};
+
+describe("GET /api/batches — Challenge 1/3 list contract", () => {
+  it("returns { batches, total, page, totalPages } with defaults", async () => {
+    const result = await list("/api/batches");
+    assert.deepEqual(Object.keys(result).sort(), ["batches", "page", "total", "totalPages"]);
+    assert.equal(result.page, 1);
+    assert.ok(result.batches.length <= 9);
+    assert.equal(result.totalPages, Math.ceil(result.total / 9));
+  });
+
+  it("only returns public open batches", async () => {
+    const open = await createBatchDoc({ title: "Open Mango" });
+    await createBatchDoc({ title: "Closed Mango", status: "dispatched" });
+    await createBatchDoc({ title: "Done Mango", status: "cancelled" });
+    await createBatchDoc({ title: "Finished Mango", status: "delivered" });
+
+    const result = await list("/api/batches?search=Mango");
+    assert.equal(result.total, 1);
+    assert.equal(result.batches[0]._id?.toString(), open._id.toString());
+    assert.ok(result.batches.every((batch) => batch.status === "open"));
+  });
+
+  it("searches batch title and crop name only", async () => {
+    const crop = await createCrop(true, `SpecialCrop-${tag()}`);
     await createBatchDoc({
-      title: "Gamma Fish",
-      district: "Khulna",
-      pricePerKg: 20,
+      title: "Ordinary title",
       cropId: crop._id,
       cropName: crop.name,
     });
+    const byCrop = await list(`/api/batches?search=${crop.name.slice(0, 12)}`);
+    assert.equal(byCrop.total, 1);
 
-    const response = await call("/api/batches?limit=2&page=1");
-    assert.equal(response.status, 200);
-    const page = response.body as {
-      items: unknown[];
-      total: number;
-      page: number;
-      limit: number;
-      totalPages: number;
+    const byTitle = await list("/api/batches?search=Ordinary");
+    assert.equal(byTitle.total, 1);
+    assert.equal(byTitle.batches[0].title, "Ordinary title");
+
+    // Description is not a search field.
+    const byDescription = await list("/api/batches?search=carefully");
+    assert.equal(byDescription.total, 0);
+  });
+
+  it("supports combined search, category, district and sort", async () => {
+    const unique = `Combo-${tag()}`;
+    const crop = await createCrop();
+    const base = {
+      title: unique,
+      cropId: crop._id,
+      cropName: crop.name,
+      category: "Fruit",
+      district: "Rajshahi",
     };
-    assert.equal(page.items.length, 2);
-    assert.ok(page.total >= 3);
-    assert.equal(page.page, 1);
-    assert.equal(page.limit, 2);
-    assert.ok(page.totalPages >= 2);
+    await createBatchDoc({
+      ...base,
+      pricePerKg: 40,
+      harvestDate: new Date(Date.now() + 10 * 86400000),
+    });
+    await createBatchDoc({
+      ...base,
+      pricePerKg: 80,
+      harvestDate: new Date(Date.now() + 20 * 86400000),
+    });
+    await createBatchDoc({ ...base, district: "Dhaka", pricePerKg: 100 });
 
-    const search = await call("/api/batches?search=Alpha");
-    const searchBody = search.body as unknown as { items: Array<{ title: string }> };
-    assert.ok(searchBody.items.every((item) => item.title.includes("Alpha")));
+    const combined = await list(
+      `/api/batches?search=${unique}&category=Fruit&district=Rajshahi&sort=price-asc&page=1&limit=9`,
+    );
+    assert.equal(combined.total, 2);
+    assert.deepEqual(
+      combined.batches.map((batch) => batch.pricePerKg),
+      [40, 80],
+    );
 
-    const filtered = await call("/api/batches?district=Khulna&sortBy=pricePerKg&order=desc");
-    const filteredBody = filtered.body as { items: Array<{ district: string }> };
-    assert.ok(filteredBody.items.length > 0);
-    assert.ok(filteredBody.items.every((item) => item.district === "Khulna"));
+    const descending = await list(
+      `/api/batches?search=${unique}&category=Fruit&district=Rajshahi&sort=price-desc&page=1&limit=9`,
+    );
+    assert.deepEqual(
+      descending.batches.map((batch) => batch.pricePerKg),
+      [80, 40],
+    );
+  });
+
+  it("sorts by harvest date ascending", async () => {
+    await createBatchDoc({
+      title: "Harvest sort",
+      harvestDate: new Date(Date.now() + 40 * 86400000),
+    });
+    await createBatchDoc({
+      title: "Harvest sort",
+      harvestDate: new Date(Date.now() + 5 * 86400000),
+    });
+    const result = await list("/api/batches?search=Harvest%20sort&sort=harvest-asc");
+    const dates = result.batches.map((batch) => new Date(batch.harvestDate).getTime());
+    assert.deepEqual(
+      dates,
+      [...dates].sort((a, b) => a - b),
+    );
+  });
+
+  it("paginates with skip/limit and reports totalPages", async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await createBatchDoc({ title: `Page item ${i}` });
+    }
+    const first = await list("/api/batches?search=Page%20item&sort=price-asc&page=1&limit=2");
+    const second = await list("/api/batches?search=Page%20item&sort=price-asc&page=2&limit=2");
+    const third = await list("/api/batches?search=Page%20item&sort=price-asc&page=3&limit=2");
+
+    assert.equal(first.total, 5);
+    assert.equal(first.batches.length, 2);
+    assert.equal(first.totalPages, 3);
+    assert.equal(second.batches.length, 2);
+    assert.equal(third.batches.length, 1);
+    const allIds = [...first.batches, ...second.batches, ...third.batches].map((b) => b.title);
+    assert.equal(new Set(allIds).size, 5);
+  });
+
+  it("handles page beyond the last page", async () => {
+    const result = await list("/api/batches?search=NeverExistingCrop&page=999&limit=2");
+    assert.deepEqual(result.batches, []);
+    assert.equal(result.total, 0);
+    assert.equal(result.page, 999);
+    assert.equal(result.totalPages, 0);
   });
 
   it("rejects invalid query params with 422", async () => {
     for (const path of [
-      "/api/batches?limit=101",
+      "/api/batches?page=0",
+      "/api/batches?page=abc",
+      "/api/batches?limit=0",
+      "/api/batches?limit=51",
       "/api/batches?district=Atlantis",
-      "/api/batches?sortBy=status",
+      "/api/batches?category=Meat",
+      "/api/batches?sort=invalid",
+      "/api/batches?status=open",
+      "/api/batches?sortBy=pricePerKg",
     ]) {
       const response = await call(path);
       assert.equal(response.status, 422);
