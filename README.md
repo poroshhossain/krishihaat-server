@@ -117,9 +117,9 @@ Environment variables (see `.env.example` for the full template):
 | `SSLCOMMERZ_STORE_PASSWORD` | `<sandbox password>`                          | SSLCommerz sandbox store password (Phase 4)           |
 | `SSLCOMMERZ_IS_SANDBOX`     | `true`                                        | Selects the sandbox API host                          |
 | `SSLCOMMERZ_BASE_URL`       | `https://sandbox.sslcommerz.com`              | Optional explicit gateway host                        |
-| `SSLCOMMERZ_SUCCESS_URL`    | `http://localhost:3000/payment/success`       | Payment success return URL                            |
-| `SSLCOMMERZ_FAIL_URL`       | `http://localhost:3000/payment/fail`          | Payment failure return URL                            |
-| `SSLCOMMERZ_CANCEL_URL`     | `http://localhost:3000/payment/cancel`        | Payment cancellation return URL                       |
+| `SSLCOMMERZ_SUCCESS_URL`    | `http://localhost:5000/api/payments/success`  | Success callback — must point to this Express server  |
+| `SSLCOMMERZ_FAIL_URL`       | `http://localhost:5000/api/payments/fail`     | Failure callback — Express server                     |
+| `SSLCOMMERZ_CANCEL_URL`     | `http://localhost:5000/api/payments/cancel`   | Cancel callback — Express server                      |
 | `SSLCOMMERZ_IPN_URL`        | `https://host/api/payments/ipn`               | Optional IPN callback                                 |
 | `GEMINI_API_KEY`            | `<gemini key>`                                | Google Gemini API key (Phase 5)                       |
 | `GEMINI_MODEL`              | `gemini-2.0-flash`                            | Gemini model name                                     |
@@ -180,7 +180,7 @@ npm run format:check # prettier --check .
 npm run format      # prettier --write .
 ```
 
-Current suite (120 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
+Current suite (132 tests) covers config loading, error classes, error/validation/async middlewares, CORS and Helmet headers, both health paths, the 404 handler and malformed JSON handling. `src/database.test.ts` starts an in-memory MongoDB to verify the connection, the exact five-collection inventory, all indexes, schema validation, defaults, uniqueness and references. No external database is required to run `npm test`. Build output excludes test files so `npm test` cannot pick up stale compiled tests.
 
 ## Phase status
 
@@ -235,6 +235,6 @@ Executed and passing in this repository:
 | `npm run dev`          | Started with a temporary MongoDB instance; `GET /api/health` returned `200 {"status":"ok"}` |
 | `npm run typecheck`    | Exit 0                                                                                      |
 | `npm run build`        | Exit 0; `dist/` contains no test files                                                      |
-| `npm test`             | 120 passed, 0 failed (includes in-memory MongoDB, JWT/JWKS, crop, batch and order tests)    |
+| `npm test`             | 132 passed, 0 failed (includes replica-set MongoDB, JWT/JWKS and SSLCommerz callback tests) |
 | `npm run lint`         | Exit 0                                                                                      |
 | `npm run format:check` | All matched files formatted                                                                 |

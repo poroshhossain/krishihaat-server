@@ -7,25 +7,47 @@ import {
   verifyToken,
   verifyUser,
 } from "../auth/auth.middleware.js";
-import { paymentController } from "./payment.controller.js";
+import { createPaymentController, paymentController } from "./payment.controller.js";
+import {
+  cancelCallbackSchema,
+  failCallbackSchema,
+  initiatePaymentSchema,
+  successCallbackSchema,
+} from "./payment.validation.js";
 
 type PaymentAuth = Pick<AuthMiddlewares, "verifyToken" | "verifyUser" | "verifyBuyer">;
+type PaymentController = ReturnType<typeof createPaymentController>;
 
-export const createPaymentRouter = (auth: PaymentAuth): Router => {
+export const createPaymentRouter = (
+  auth: PaymentAuth,
+  controller: PaymentController = paymentController,
+): Router => {
   const router = Router();
-  router.use(auth.verifyToken, auth.verifyUser);
+  const authenticated = [auth.verifyToken, auth.verifyUser] as const;
 
-  router.get("/", paymentController.findAll);
+  // Gateway callbacks are public; only server-side validation makes them trustworthy.
+  router.post("/success", validate({ body: successCallbackSchema }), controller.success);
+  router.post("/ipn", validate({ body: successCallbackSchema }), controller.success);
+  router.post("/fail", validate({ body: failCallbackSchema }), controller.fail);
+  router.post("/cancel", validate({ body: cancelCallbackSchema }), controller.cancel);
+
+  router.post(
+    "/initiate",
+    ...authenticated,
+    auth.verifyBuyer,
+    validate({ body: initiatePaymentSchema }),
+    controller.initiate,
+  );
   router.get(
     "/my",
+    ...authenticated,
     auth.verifyBuyer,
     validate({ query: paginationSchema }),
-    paymentController.findMine,
+    controller.findMine,
   );
-  router.get("/:id", paymentController.findById);
-  router.post("/", paymentController.create);
-  router.patch("/:id", paymentController.updateById);
-  router.delete("/:id", paymentController.deleteById);
+  router.get("/", ...authenticated, controller.findAll);
+  router.get("/:id", ...authenticated, controller.findById);
+
   return router;
 };
 

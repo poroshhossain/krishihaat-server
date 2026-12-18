@@ -1,7 +1,11 @@
-# KrishiHaat Server — SSLCommerz Payment Lifecycle Design
+# KrishiHaat Server — SSLCommerz Payment Lifecycle
 
-> **Status:** Design proposal. No payment code was added in this phase.
-> **Resolved:** A6 (deduct only on validated payment) and A7 (replica set / Atlas available). **Still open:** A8/A9 (payment record timing/retries), A10 (refunds for charged-but-out-of-stock cases), A15 (callback contract), plus the environment host correction noted in §1.
+> **Status:** Implemented with the SSLCommerz **sandbox** client. Callback URLs point to this Express server (`.env.example`).
+> Resolved: A6 (deduct only on validated payment), A7 (replica set), A8 (payment records created by callbacks only), A9 (one payment per `tranId`), A10 (refund_pending = **manual refund required** — no refund is issued by the API), A15 (callbacks POST to server endpoints).
+
+**Implementation files:** `payment.model.ts`, `payment.validation.ts`, `sslcommerz.client.ts`, `payment.service.ts`, `payment.controller.ts`, `payment.route.ts`.
+
+**Environment:** `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX=true`, `SSLCOMMERZ_BASE_URL`, `SSLCOMMERZ_SUCCESS_URL`, `SSLCOMMERZ_FAIL_URL`, `SSLCOMMERZ_CANCEL_URL`, `SSLCOMMERZ_IPN_URL`. No credentials in source.
 
 ## 1. Facts confirmed from SSLCommerz v4 documentation
 
@@ -17,7 +21,7 @@
 - Callback data alone is never proof of payment: the server must call the validation API itself.
 - `card_type`, `val_id`, `amount`, `currency`, `tran_id`, `risk_level`/`risk_title` are returned by validation.
 
-## 2. Lifecycle (proposed)
+## 2. Lifecycle (implemented)
 
 ```
 1. User creates order  -> POST /api/orders
@@ -33,16 +37,16 @@
 4. SSLCommerz -> POST /api/payments/ipn (server-to-server)
    Browser -> POST /api/payments/success | fail | cancel
 
-5. On every callback the server:
-   a. (IPN) verifies verify_sign/verify_key integrity;
-   b. reads val_id/tran_id from the callback;
-   c. calls the Validation API server-side;
-   d. accepts only VALID or VALIDATED;
-   e. compares tran_id, amount (exact), currency (BDT) against the order;
-   f. runs the IDEMPOTENT fulfillment handler in a MongoDB transaction.
+5. Success callback: the server calls the Validation API with `val_id`, accepts only
+   `VALID`/`VALIDATED`, compares `tran_id`, amount and BDT currency against the order,
+   then runs the idempotent fulfillment handler in a MongoDB transaction.
+   (IPN uses the same handler; the Validation API — not the callback body — is authoritative.)
 
-6. VALID result: payment doc (VALID), order paid/confirmed, batch.availableKg decremented atomically.
-   FAILED/CANCELLED result: payment doc recorded, no stock change, order remains unpaid or moves to failed/cancelled (decision A10).
+6. Outcomes:
+   - stock available -> payment `VALID`, order confirmed/paid, atomic `$inc` stock deduction;
+   - stock unavailable -> payment `VALID` is kept, order cancelled/`refund_pending`,
+     response states "Refund pending — manual refund action is required";
+   - fail/cancel -> payment `FAILED`/`CANCELLED`, order failed, no stock change.
 ```
 
 ## 3. Idempotency design
@@ -140,11 +144,10 @@ Confirmed approach: keep the documented rule with a validation-time availability
 9. **Callback response format:** JSON vs redirect must match the client (A15).
 10. **No payment record before callback (A8):** initiation failures leave only a pending order; acceptable if A8 confirms.
 
-## 8. Phase 4 acceptance criteria (not started)
+## 8. Implementation status / tests
 
-1. Sandbox credentials and exact callback URLs configured via env and matched to client routes.
-2. Initiate → sandbox checkout → IPN/success → validated fulfilment verified end-to-end with sandbox test credentials.
-3. Idempotency test: the same callback delivered 3 times (including `VALIDATED`) produces one payment, one stock decrement.
-4. Oversell test: N concurrent payments for the last kg → exactly one succeeds, others handled per A10.
-5. Reconciliation test for a deliberately lost callback.
-6. Typecheck + test suite green; README/docs updated.
+Implemented: sandbox adapter, session initiation, server-side validation, transaction-based idempotent fulfillment, atomic `$inc` stock deduction, failure/cancel/IPN handlers, immutable payment records (no PATCH/DELETE routes).
+
+`payment.routes.test.ts` uses `MongoMemoryReplSet` and an injected fake SSLCommerz client (no real credentials) and covers: initiation permissions and price/stock checks, validated success with stock deduction, duplicate and concurrent success callbacks, invalid amount/currency/gateway status, missing `val_id`, `FAILED` and `CANCELLED` callbacks, late failure after success, refund_pending on unavailable stock, and absence of mutation endpoints.
+
+Still manual/operational: actual refund execution (the API only records `refund_pending`), reconciliation job for lost callbacks, and a live sandbox smoke test with real sandbox credentials.

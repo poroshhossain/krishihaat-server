@@ -97,15 +97,14 @@ Inactive crops are also rejected when creating a new batch (`409`). All failures
 
 Payment integration helpers: `orderService.findByTranId()` and `paymentService.findByOrderId()` / `findByTranId()` let the payment module correlate callbacks without trusting client input.
 
-### 3.5 Payments (`src/modules/payment`)
+### 3.5 Payments (`src/modules/payment`) — implemented
 
-- `POST /api/payments/initiate` — body `{ orderId }`.
-  - Verify ownership, `paymentStatus: unpaid`, batch still open, enough `availableKg`, and re-read prices; call SSLCommerz **Create Session**; return `{ GatewayPageURL, sessionkey, tranId }`.
-- `POST /api/payments/success | fail | cancel` — browser callbacks; untrusted input. Always call the validation API, then run the idempotent handler. Respond with JSON or redirect per A15.
-- `POST /api/payments/ipn` — server-to-server; verify `verify_sign`/`verify_key`, then validation API, then the same idempotent handler.
-- `GET /api/payments/my` — buyer only; paginated own payment history `{ payments, total, page, totalPages }`.
-- `GET /api/payments` — admin; `GET /api/payments/:id`; `GET /api/payments/order/:orderId` — admin or payer.
-- Full lifecycle and atomicity: see `PAYMENT_FLOW.md`.
+- `POST /api/payments/initiate` — buyer only; body `{ orderId }`. Verifies ownership, pending/unpaid state, open batch, stock, and recomputes total from batch prices. Calls SSLCommerz **Create Session** and returns `{ gatewayPageUrl, sessionKey, tranId, amount }`. The client redirects to `gatewayPageUrl`.
+- `POST /api/payments/success`, `/ipn` — public callbacks. Server calls the Validation API; only `VALID`/`VALIDATED` with matching `tran_id`, amount and BDT currency is accepted. Idempotent MongoDB transaction: `VALID` payment + confirmed/paid order + atomic `$inc` stock deduction. On stock shortage the `VALID` payment is kept and the order becomes `cancelled` / `refund_pending` with a clear manual-refund message.
+- `POST /api/payments/fail`, `/cancel` — public callbacks writing `FAILED`/`CANCELLED` payment records and marking the order `failed`; no stock change.
+- `GET /api/payments/my` — buyer only; paginated own history `{ payments, total, page, totalPages }`.
+- `GET /api/payments`, `GET /api/payments/:id` — authenticated and role-scoped. No `PATCH`/`DELETE` routes: transaction records are immutable.
+- Full lifecycle, idempotency and tests: see `PAYMENT_FLOW.md`.
 
 ### 3.6 AI (`src/modules/ai`)
 

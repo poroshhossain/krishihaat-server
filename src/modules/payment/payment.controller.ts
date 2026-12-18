@@ -1,57 +1,57 @@
 import type { Request, Response } from "express";
 import { paginationSchema, type PaginationQuery } from "../../utils/pagination.js";
-import { paymentService } from "./payment.service.js";
+import { NotFoundError } from "../../errors/AppError.js";
+import { paymentService, type CallbackPayload, type PaymentService } from "./payment.service.js";
 
-const scopeFor = (req: Request) => {
+const scopeFor = (req: Request, service: PaymentService) => {
   const email = req.auth?.email ?? "";
   switch (req.auth?.role) {
     case "user":
-      return paymentService.findByBuyer(email);
+      return service.findAllByBuyer(email);
     case "operator":
-      return paymentService.findByOperator(email);
+      return service.findAllByOperator(email);
     default:
-      return paymentService.findAll();
+      return service.findAll();
   }
 };
 
-export const paymentController = {
-  async create(req: Request, res: Response): Promise<Response> {
-    const payment = await paymentService.create(req.body);
-    return res.status(201).json(payment);
+export const createPaymentController = (service: PaymentService) => ({
+  async initiate(req: Request, res: Response): Promise<Response> {
+    const result = await service.initiate(req.body.orderId, req.auth?.email ?? "");
+    return res.status(200).json(result);
+  },
+
+  async success(req: Request, res: Response): Promise<Response> {
+    return res.json(await service.processSuccess(req.body as CallbackPayload));
+  },
+
+  async fail(req: Request, res: Response): Promise<Response> {
+    return res.json(await service.processUnsuccessful(req.body as CallbackPayload, "FAILED"));
+  },
+
+  async cancel(req: Request, res: Response): Promise<Response> {
+    return res.json(await service.processUnsuccessful(req.body as CallbackPayload, "CANCELLED"));
   },
 
   async findMine(req: Request, res: Response): Promise<Response> {
-    if (!req.auth) return res.status(401).json({ message: "Authentication required" });
+    if (!req.auth) throw new NotFoundError("Authentication required");
     const query = (res.locals.validatedQuery ?? paginationSchema.parse({})) as PaginationQuery;
-    return res.json(await paymentService.findPageByBuyer(req.auth.email, query));
+    return res.json(await service.findPageByBuyer(req.auth.email, query));
   },
 
   async findAll(req: Request, res: Response): Promise<Response> {
-    return res.json(await scopeFor(req));
+    return res.json(await scopeFor(req, service));
   },
 
   async findById(req: Request, res: Response): Promise<Response> {
     const id = String(req.params.id);
     const payment =
       req.auth?.role === "user"
-        ? await paymentService.findByIdForBuyer(id, req.auth.email)
-        : await paymentService.findById(id);
-    if (!payment) return res.status(404).json({ message: "Payment not found" });
-    if (req.auth?.role === "operator" && payment.operatorEmail !== req.auth.email) {
-      return res.status(404).json({ message: "Payment not found" });
-    }
+        ? await service.findByBuyerById(id, req.auth.email)
+        : await service.findById(id);
+    if (!payment) throw new NotFoundError("Payment not found");
     return res.json(payment);
   },
+});
 
-  async updateById(req: Request, res: Response): Promise<Response> {
-    const payment = await paymentService.updateById(String(req.params.id), req.body);
-    if (!payment) return res.status(404).json({ message: "Payment not found" });
-    return res.json(payment);
-  },
-
-  async deleteById(req: Request, res: Response): Promise<Response> {
-    const payment = await paymentService.deleteById(String(req.params.id));
-    if (!payment) return res.status(404).json({ message: "Payment not found" });
-    return res.json(payment);
-  },
-};
+export const paymentController = createPaymentController(paymentService);

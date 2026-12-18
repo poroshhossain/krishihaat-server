@@ -135,13 +135,13 @@ Nothing below has been assumed silently. Each needs a decision before the releva
 
 ## 8. Decision register
 
-| ID   | Decision                                                                    | Status                            |
-| ---- | --------------------------------------------------------------------------- | --------------------------------- |
-| D-01 | Backend is Express + MongoDB; frontend is separate Next.js repo             | Confirmed                         |
-| D-02 | Exactly five business collections; Better Auth `user` = application `users` | Confirmed                         |
-| D-03 | AI insights are stateless; no `aiinsights` collection                       | Confirmed earlier in this project |
-| D-04 | Uniform error contract `{ message, code, details? }`                        | Confirmed (Phase 1 implemented)   |
-| D-05 | JWT verification = JWKS / EdDSA                                             | **Confirmed — A2**                |
-| D-06 | Stock deducted on validated payment only                                    | **Confirmed — A6**                |
-| D-07 | Payment record creation timing / retry model                                | **Open — A8, A9**                 |
-| D-08 | MongoDB replica set / Atlas available                                       | **Confirmed — A7**                |
+| ID   | Decision                                                                        | Status                            |
+| ---- | ------------------------------------------------------------------------------- | --------------------------------- |
+| D-01 | Backend is Express + MongoDB; frontend is separate Next.js repo                 | Confirmed                         |
+| D-02 | Exactly five business collections; Better Auth `user` = application `users`     | Confirmed                         |
+| D-03 | AI insights are stateless; no `aiinsights` collection                           | Confirmed earlier in this project |
+| D-04 | Uniform error contract `{ message, code, details? }`                            | Confirmed (Phase 1 implemented)   |
+| D-05 | JWT verification = JWKS / EdDSA                                                 | **Confirmed — A2**                |
+| D-06 | Stock deducted on validated payment only                                        | **Confirmed — A6**                |
+| D-07 | Payment records created by callbacks only; one per `tranId`; idempotent retries | **Resolved — A8, A9**             |
+| D-08 | MongoDB replica set / Atlas available                                           | **Confirmed — A7**                |
