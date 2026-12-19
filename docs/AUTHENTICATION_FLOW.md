@@ -7,12 +7,12 @@
 
 | Concern                                                                                                                                | Owner                                                                 |
 | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Signup, login, sessions, password handling                                                                                             | `krishihaat-client` via Better Auth + MongoDB adapter                 |
-| User document in the singular `user` collection (`additionalFields`: `role`, `phone`, `district`, `address`, `farmName`, `isVerified`) | Better Auth adapter on the client                                     |
-| JWT issuance                                                                                                                           | Client's Better Auth JWT plugin (`authClient.token()`)                |
-| JWKS publication                                                                                                                       | Client's Better Auth (`/api/auth/jwks`)                               |
-| JWT verification, role/ownership enforcement                                                                                           | **`krishihaat-server`**                                               |
-| Admin bootstrap and operator verification                                                                                              | Client UI + server admin endpoint `PATCH /api/admin/users/:id/verify` |
+| Signup, login, sessions, password handling                                                                                             | `krishihaat-server` via Better Auth + MongoDB adapter                 |
+| User document in the singular `user` collection (`additionalFields`: `role`, `phone`, `district`, `address`, `farmName`, `isVerified`) | Better Auth adapter on the server                                     |
+| JWT issuance                                                                                                                           | Server's Better Auth JWT plugin (`GET /api/auth/token`)               |
+| JWKS publication                                                                                                                       | Server's Better Auth (`GET /api/auth/jwks`)                           |
+| JWT verification, role/ownership enforcement                                                                                           | **`krishihaat-server`** middleware                                    |
+| Admin bootstrap and operator verification                                                                                              | Seed + server admin endpoint `PATCH /api/admin/users/:id/verify`      |
 
 ## 2. Verified signing configuration
 
@@ -40,7 +40,7 @@ AUTH_JWT_ALGORITHMS=EdDSA                            # algorithm allowlist
 ## 3. Request flow
 
 ```
-Browser -> client: authClient.token() -> JWT (kid, iss, aud, exp, sub, email)
+Browser -> server: GET /api/auth/token (Better Auth, session cookie) -> JWT (kid, iss, aud, exp, sub, email)
 Browser -> server: Authorization: Bearer <JWT>
 
 verifyToken   : parse header, JWKS-verify, validate sub/email, store on res.locals

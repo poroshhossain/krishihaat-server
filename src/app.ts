@@ -1,7 +1,9 @@
 import express, { type Application } from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { toNodeHandler } from "better-auth/node";
 import routes from "./routes/index.js";
+import { getAuth } from "./lib/auth.js";
 import { corsOptions } from "./config/cors.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
 import { healthHandler } from "./utils/health.js";
@@ -12,6 +14,11 @@ const app: Application = express();
 app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors(corsOptions));
+
+// Better Auth must see the raw request stream, so its handler is mounted
+// before the JSON/urlencoded body parsers and before the REST routers.
+app.all("/api/auth/*splat", (req, res) => toNodeHandler(getAuth())(req, res));
+
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 

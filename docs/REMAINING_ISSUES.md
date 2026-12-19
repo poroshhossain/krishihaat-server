@@ -15,8 +15,8 @@ These are known gaps. They are documented rather than silently assumed.
 
 ## Authentication / client integration
 
-6. **Better Auth JWT claims must match the client config.** The backend requires verified `sub` and `email` claims and ignores role from the token. The client must include `email` via `definePayload` (documented in `CLIENT_AUTH_CONFIG.md`) and publish JWKS at `AUTH_JWKS_URL`.
-7. **Seeded admin sign-in not integration-tested with the client.** The seed writes a Better Auth-compatible credential `account` record using `hashPassword`, but a full browser sign-in through the separate Next.js repo has not been executed from this repository.
+6. ~~Better Auth JWT claims must match the client config.~~ Resolved: Better Auth now lives on this server; `definePayload` includes `email`, and `AUTH_JWKS_URL` points to this server's own `/api/auth/jwks`. See `CLIENT_AUTH_CONFIG.md`.
+7. **Seeded admin sign-in not integration-tested end to end.** The seed writes a Better Auth-compatible credential `account` record using `hashPassword`. Run `npm run test:auth` from the client against a running server and sign in with the seeded admin to close this item.
 
 ## Scalability / operations
 

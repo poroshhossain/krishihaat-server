@@ -1,111 +1,60 @@
-# Required Better Auth configuration in `krishihaat-client`
+# Better Auth configuration — current implementation
 
-This document is written from the **server's** perspective so the separate Next.js repository can be configured to match. The client repository currently contains no auth code, so these are the exact settings the backend expects — not a guess about an existing token format.
+> **Status:** Implemented. The **single** Better Auth instance is hosted by
+> `krishihaat-server` at `/api/auth/*`. The Next.js client consumes it and must
+> **not** host its own instance or a `/api/auth/[...all]` route.
 
-## Verified Better Auth facts (official JWT-plugin documentation)
+## Server implementation
 
-- `jwt()` issues tokens through `authClient.token()` / `GET /api/auth/token`.
-- Tokens are signed with a locally managed key pair; **default algorithm `EdDSA` (Ed25519)**.
-- Public keys are published at `GET {baseURL}/api/auth/jwks`, with `kid` in the JWT header.
-- Default `iss` and `aud` are the Better Auth `baseURL`; default expiry is **15 minutes**.
-- `sub` is the user id by default.
-- The whole user object is placed in the payload unless `definePayload` narrows it.
-- The plugin stores JWKS in an auth-managed `jwks` collection. It is **not** a business collection.
+`src/lib/auth.ts`:
 
-The backend therefore verifies with `jose`: `createRemoteJWKSet(AUTH_JWKS_URL)` + `jwtVerify(token, JWKS, { issuer, audience, algorithms })`. It never uses a shared JWT secret and never decodes without verifying.
+- `betterAuth({ baseURL: AUTH_BASE_URL, secret: BETTER_AUTH_SECRET })`.
+- `mongodbAdapter` from `@better-auth/mongo-adapter` connected to `DB_NAME`.
+- `emailAndPassword`: enabled, password 6–128 chars, `autoSignIn: true`.
+- `socialProviders.google`: enabled when `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set.
+- `user.additionalFields`: `role`, `phone`, `district`, `address`, `farmName`, `isVerified`.
+- `databaseHooks.user.create.before`: normalizes role to `user`/`operator` (anything else,
+  including `admin`, becomes `user`) and forces `isVerified: false`. Applies to Google signups too.
+- `databaseHooks.user.update.before`: strips `role`, `isVerified`, `emailVerified`, `email` from
+  every `update-user` call, preventing self-promotion/mass assignment.
+- `jwt()` plugin: EdDSA, 15m, issuer/audience = `AUTH_BASE_URL`, payload `{ id, email }`
+  (`sub` added by the plugin). JWKS published at `{AUTH_BASE_URL}/api/auth/jwks`.
+- Production cookies: `useSecureCookies`, `cookiePrefix: "krishihaat"`, `trustedOrigins` from
+  `CORS_ORIGINS`, optional `AUTH_COOKIE_DOMAIN` for cross-subdomain deployments.
+- Rate limits on sign-in/sign-up/token endpoints.
 
-## Exact server expectations
+Mounted in `src/app.ts` via `toNodeHandler(auth)` **before** the JSON body parsers.
 
-| Server env var                                            | Must equal in the client                                  |
-| --------------------------------------------------------- | --------------------------------------------------------- |
-| `AUTH_JWKS_URL` (default `{AUTH_BASE_URL}/api/auth/jwks`) | `betterAuth({ baseURL })` + `/api/auth/jwks`              |
-| `AUTH_JWT_ISSUER` (default `AUTH_BASE_URL`)               | `jwt({ jwt: { issuer } })` or `betterAuth({ baseURL })`   |
-| `AUTH_JWT_AUDIENCE` (default `AUTH_BASE_URL`)             | `jwt({ jwt: { audience } })` or `betterAuth({ baseURL })` |
-| `AUTH_JWT_ALGORITHMS` (default `EdDSA`)                   | `jwt({ jwks: { keyPairConfig: { alg } } })` if changed    |
-| Verified claim `sub`                                      | user id (default `getSubject`)                            |
-| Verified claim `email`                                    | must be present in the payload                            |
+## Client implementation
 
-## Client `auth.ts`
+`krishihaat-client/src/lib/auth-client.ts`:
 
 ```ts
-import { betterAuth } from "better-auth";
-import { mongodbAdapter } from "better-auth/adapters/mongodb";
-import { jwt } from "better-auth/plugins";
-import { MongoClient } from "mongodb";
-
-const mongo = new MongoClient(process.env.MONGO_URI!);
-
-export const auth = betterAuth({
-  baseURL: process.env.BETTER_AUTH_URL!, // e.g. http://localhost:3000
-  secret: process.env.BETTER_AUTH_SECRET!, // session/encryption only — NEVER sent to the backend
-  database: mongodbAdapter(mongo.db()),
-
-  // Better Auth uses the singular `user` collection. This IS the application's
-  // users collection — do not create a second one and do not duplicate records.
-  user: {
-    additionalFields: {
-      role: { type: "string", required: false, defaultValue: "user", input: false },
-      phone: { type: "string", required: false },
-      district: { type: "string", required: false },
-      address: { type: "string", required: false },
-      farmName: { type: "string", required: false },
-      isVerified: { type: "boolean", required: false, defaultValue: false, input: false },
-    },
-  },
-
-  plugins: [
-    jwt({
-      jwt: {
-        issuer: process.env.BETTER_AUTH_URL!,
-        audience: process.env.BETTER_AUTH_URL!,
-        expirationTime: "15m",
-        // Keep the payload narrow. `sub` is added by the plugin itself.
-        definePayload: ({ user }) => ({
-          id: user.id,
-          email: user.email,
-        }),
-      },
-    }),
-  ],
+createAuthClient({
+  baseURL: process.env.NEXT_PUBLIC_AUTH_URL,
+  fetchOptions: { credentials: "include" },
+  plugins: [jwtClient(), inferAdditionalFields({ user: { /* mirrored schema */ } } as const)],
 });
 ```
 
-> `input: false` prevents clients from supplying `role` / `isVerified` during signup. If the installed Better Auth version does not support that option, remove it and rely on the server's admin-only verification endpoint plus database defaults. Run `npx auth migrate` / `npx auth generate` after changing `additionalFields`.
+Endpoints used: `/sign-up/email`, `/sign-in/email`, `/sign-in/social`, `/sign-out`,
+`/get-session`, `/token`, `/update-user`. JWTs from `/token` are sent as
+`Authorization: Bearer` to the Express REST API.
 
-## Client `auth-client.ts` and API calls
+## Required environment match
 
-```ts
-import { createAuthClient } from "better-auth/client";
-import { jwtClient } from "better-auth/client/plugins";
+| Server variable | Client equivalent |
+| --- | --- |
+| `AUTH_BASE_URL` | `NEXT_PUBLIC_AUTH_URL` |
+| `CORS_ORIGINS` / `CLIENT_URL` | browser origin of the Next.js app |
+| `DB_NAME` | must match the shared database name |
+| `AUTH_JWT_ISSUER` / `AUTH_JWT_AUDIENCE` | default to `AUTH_BASE_URL` |
 
-export const authClient = createAuthClient({
-  baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL,
-  plugins: [jwtClient()],
-});
+Google redirect URI to register: `{AUTH_BASE_URL}/api/auth/callback/google`.
 
-export async function backendHeaders(): Promise<HeadersInit> {
-  const { data } = await authClient.token();
-  if (!data?.token) throw new Error("No JWT available");
-  return {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${data.token}`,
-  };
-}
-```
+## Do not
 
-Every protected REST call must send `Authorization: Bearer <JWT>`. The backend rejects missing/invalid tokens with `401 UNAUTHORIZED` and wrong roles with `403 FORBIDDEN`.
-
-## Role lifecycle
-
-1. Registration creates a user with `role: "user"`, `isVerified: false`.
-2. An admin uses `PATCH /api/admin/users/:id/verify` with `{ "isVerified": true }` (or `false` to unverify) — server-side, admin-only.
-3. Only then can that operator create/manage batches.
-
-The backend reads `role` and `isVerified` from the database on **every** request; token role claims (if any) are ignored. A demotion takes effect immediately without waiting for token expiry.
-
-## Do not do these
-
-- Do not send `BETTER_AUTH_SECRET` to the backend (it is not the JWT key in JWKS mode).
-- Do not sign tokens yourself or decode them without JWKS verification.
-- Do not put the token in a query string.
-- Do not change `iss`/`aud`/algorithm in the client without changing the matching server env vars.
+- Do not re-create a Better Auth instance in the client.
+- Do not send `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_SECRET` or `MONGO_URI` to the browser.
+- Do not sign/decoded JWTs yourself; verify via the published JWKS.
+- Do not change issuer/audience/algorithm on one side only.

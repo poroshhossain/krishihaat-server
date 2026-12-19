@@ -3,6 +3,12 @@ import { config } from "../../config/env.js";
 import { ForbiddenError, UnauthorizedError } from "../../errors/AppError.js";
 import { asyncHandler } from "../../middlewares/asyncHandler.js";
 import { User, type UserRole } from "../user/user.model.js";
+import {
+  canAccessAdminArea,
+  canAccessBuyerArea,
+  canAccessOperatorArea,
+  canManageBatches,
+} from "./auth.permissions.js";
 import type { VerifiedToken } from "./auth.validation.js";
 import { createTokenVerifier, type TokenVerifier } from "./auth.verifier.js";
 
@@ -113,7 +119,7 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
       next(new UnauthorizedError());
       return;
     }
-    if (req.auth.role !== "user") {
+    if (!canAccessBuyerArea(req.auth)) {
       next(new ForbiddenError("Buyer access required"));
       return;
     }
@@ -133,7 +139,7 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
       next(new ForbiddenError("Operator access required"));
       return;
     }
-    if (!req.auth.isVerified) {
+    if (!canAccessOperatorArea(req.auth)) {
       next(new ForbiddenError("Operator account is not verified"));
       return;
     }
@@ -149,11 +155,11 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
       next(new UnauthorizedError());
       return;
     }
-    if (req.auth.role === "admin") {
-      next();
+    if (!canManageBatches(req.auth)) {
+      next(new ForbiddenError("Verified operator or admin access required"));
       return;
     }
-    verifyOperator(req, _res, next);
+    next();
   };
 
   const verifyAdmin: RequestHandler = (req: Request, _res: Response, next: NextFunction): void => {
@@ -161,7 +167,7 @@ export const createAuthMiddlewares = (options: AuthMiddlewareOptions = {}): Auth
       next(new UnauthorizedError());
       return;
     }
-    if (req.auth.role !== "admin") {
+    if (!canAccessAdminArea(req.auth)) {
       next(new ForbiddenError("Admin access required"));
       return;
     }

@@ -15,6 +15,8 @@ export const corsOptions: CorsOptions = {
     callback(new ForbiddenError("Origin not allowed by CORS"));
   },
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
+  allowedHeaders: ["Content-Type", "Authorization", "Accept"],
+  // Better Auth session cookies are sent from the Next.js origin.
+  credentials: true,
   maxAge: 600,
 };
