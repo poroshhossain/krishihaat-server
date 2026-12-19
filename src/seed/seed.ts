@@ -3,7 +3,7 @@ import { config } from "../config/env.js";
 import { runSeed } from "./seed.service.js";
 
 const main = async (): Promise<void> => {
-  await mongoose.connect(config.mongoUri);
+  await mongoose.connect(config.mongoUri, { dbName: config.dbName });
   try {
     const summary = await runSeed();
     console.log("Seed complete (existing documents were not modified):", summary);
