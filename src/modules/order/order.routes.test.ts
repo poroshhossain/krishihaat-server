@@ -507,6 +507,8 @@ describe("GET /api/payments/my", () => {
         tranId: order.tranId,
         amount: order.totalAmount,
         status: "VALID",
+        currency: "bdt",
+        provider: "stripe",
         buyerEmail: "buyer@example.com",
         operatorEmail: batch.operatorEmail,
         cropName: batch.cropName,
@@ -518,6 +520,8 @@ describe("GET /api/payments/my", () => {
       tranId: `KH-${tag()}-other-pay`,
       amount: 100,
       status: "VALID",
+        currency: "bdt",
+        provider: "stripe",
       buyerEmail: "buyer2@example.com",
     });
 

@@ -14,7 +14,7 @@ This repository is the **Express + MongoDB backend only**. The Next.js frontend 
 | Language              | TypeScript (strict mode), tsx for dev                                                           |
 | Database              | MongoDB, Mongoose                                                                               |
 | Auth                  | Better Auth JWT (JWKS / EdDSA) verified on the server with `jose`; RBAC user / operator / admin |
-| Payments              | SSLCommerz Sandbox via HTTPS (`fetch`), MongoDB transactions                                    |
+| Payments              | Stripe Checkout Sessions + signed webhooks, MongoDB transactions                                |
 | AI                    | Google Gemini via official `@google/genai` SDK                                                  |
 | Validation / security | Zod, Helmet, CORS allowlist, rate limiting                                                      |
 | Tooling               | ESLint, Prettier, `node:test`                                                                   |
@@ -58,14 +58,13 @@ Requirements: Node.js 20+, MongoDB **replica set or Atlas** (multi-document tran
 | `AUTH_JWT_ISSUER`           | `http://localhost:3000`                       | Expected JWT `iss`                                                                  |
 | `AUTH_JWT_AUDIENCE`         | `http://localhost:3000`                       | Expected JWT `aud`                                                                  |
 | `AUTH_JWT_ALGORITHMS`       | `EdDSA`                                       | Permitted signing algorithms                                                        |
-| `SSLCOMMERZ_STORE_ID`       | `<sandbox store id>`                          | Sandbox credential                                                                  |
-| `SSLCOMMERZ_STORE_PASSWORD` | `<sandbox password>`                          | Sandbox credential                                                                  |
-| `SSLCOMMERZ_IS_SANDBOX`     | `true`                                        | Selects sandbox host                                                                |
-| `SSLCOMMERZ_BASE_URL`       | `https://sandbox.sslcommerz.com`              | Optional gateway host override                                                      |
-| `SSLCOMMERZ_SUCCESS_URL`    | `http://localhost:5000/api/payments/success`  | **Must point to this Express server**                                               |
-| `SSLCOMMERZ_FAIL_URL`       | `http://localhost:5000/api/payments/fail`     | Express callback                                                                    |
-| `SSLCOMMERZ_CANCEL_URL`     | `http://localhost:5000/api/payments/cancel`   | Express callback                                                                    |
-| `SSLCOMMERZ_IPN_URL`        | `http://localhost:5000/api/payments/ipn`      | Express callback                                                                    |
+| `STRIPE_SECRET_KEY`         | `sk_test_...`                                 | Server-only Stripe secret key (test mode locally)                                   |
+| `STRIPE_WEBHOOK_SECRET`     | `whsec_...`                                   | Server-only webhook signing secret from Stripe CLI / Dashboard                      |
+| `STRIPE_CURRENCY`           | `bdt`                                         | Stripe presentment currency; no conversion is performed                             |
+| `STRIPE_SUCCESS_URL`        | `http://localhost:3100/payment/success`       | Browser return URL after Checkout                                                    |
+| `STRIPE_CANCEL_URL`         | `http://localhost:3100/payment/cancel`        | Browser return URL when Checkout is cancelled                                        |
+| `FRONTEND_URL`              | `http://localhost:3100`                       | Public frontend origin                                                               |
+| `BACKEND_URL`               | `http://localhost:5000`                       | Public API origin                                                                    |
 | `GEMINI_API_KEY`            | `<key>`                                       | Server-only Gemini key                                                              |
 | `GEMINI_MODEL`              | `gemini-4-hydrogen`                           | Current Gemini model                                                                |
 | `AI_RATE_LIMIT_MAX`         | `10`                                          | Assistant requests per user per window                                              |
@@ -92,7 +91,7 @@ All protected endpoints require `Authorization: Bearer <Better Auth JWT>`. Error
 | GET                         | `/api/operator/batches/:id/orders`                              | Verified owner operator                         |
 | POST / GET                  | `/api/orders`, `/api/orders/my`, `/api/orders/:id`              | Buyer-owned, operator batch-scoped, admin all   |
 | PATCH                       | `/api/orders/:id/status`                                        | Operator / admin                                |
-| POST                        | `/api/payments/initiate`                                        | Buyer                                           |
+| POST                        | `/api/payments/checkout-session`                                        | Buyer                                           |
 | POST                        | `/api/payments/success`, `/fail`, `/cancel`, `/ipn`             | Public gateway callbacks (server-validated)     |
 | GET                         | `/api/payments`, `/api/payments/my`, `/api/payments/:id`        | Authenticated, role-scoped                      |
 | POST                        | `/api/ai/harvest-assistant`                                     | Buyer                                           |
@@ -133,7 +132,7 @@ See `docs/QA_REPORT.md` for the coverage matrix and actual command results, and 
 3. `npm ci && npm run build && npm start`.
 4. Terminate TLS at a reverse proxy; set `CORS_ORIGINS` to the real frontend origin(s).
 5. Configure the client's Better Auth JWT plugin exactly as in `docs/CLIENT_AUTH_CONFIG.md`; ensure `AUTH_JWKS_URL` is reachable from the server.
-6. Set SSLCommerz callback URLs to the deployed Express endpoints; use sandbox credentials first.
+6. Configure the Stripe webhook endpoint to `https://<api>/api/payments/webhook` and use test-mode keys first.
 7. Run a post-deploy check of `GET /health`, a protected route (expect 401), and one sandbox payment end-to-end.
 8. Add monitoring for Gemini quota and a reconciliation job for lost payment callbacks (see `REMAINING_ISSUES.md`).
 
@@ -143,7 +142,7 @@ See `docs/QA_REPORT.md` for the coverage matrix and actual command results, and 
 - `docs/DATABASE_DESIGN.md` — schemas, indexes, aggregations
 - `docs/API_DOCUMENTATION.md` — endpoint contracts
 - `docs/AUTHENTICATION_FLOW.md` — JWT/JWKS and RBAC
-- `docs/PAYMENT_FLOW.md` — SSLCommerz lifecycle
+- `docs/PAYMENT_FLOW.md` — Stripe Checkout lifecycle
 - `docs/CLIENT_AUTH_CONFIG.md` — required client Better Auth config
 - `docs/AI_ASSISTANT_API.md` — frontend contract for the Harvest Assistant
 - `docs/DEVELOPMENT_ROADMAP.md`, `docs/QA_REPORT.md`, `docs/REMAINING_ISSUES.md`

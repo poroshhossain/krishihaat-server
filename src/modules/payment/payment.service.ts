@@ -1,5 +1,6 @@
-import mongoose from "mongoose";
-import { config } from "../../config/env.js";
+import mongoose, { Types } from "mongoose";
+import Stripe from "stripe";
+import { config, requireConfigValue } from "../../config/env.js";
 import {
   BadRequestError,
   ConflictError,
@@ -12,304 +13,481 @@ import { pageResponse, paginate, type PaginationQuery } from "../../utils/pagina
 import { Batch } from "../batch/batch.model.js";
 import { Order } from "../order/order.model.js";
 import { Payment, type PaymentDoc } from "./payment.model.js";
-import { createSslCommerzClient, type SslCommerzClient } from "./sslcommerz.client.js";
+import { StripeEvent } from "./stripe-event.model.js";
+import {
+  createStripeGateway,
+  toMinorUnits,
+  type StripeGateway,
+} from "./stripe.client.js";
 import type { ListMyPaymentsQuery } from "./payment.validation.js";
 
-export interface CallbackPayload {
-  val_id?: string;
-  tran_id?: string;
-  amount?: string | number;
-  currency?: string;
-  status?: string;
-  card_type?: string;
-}
-
-export interface InitiateResult {
-  gatewayPageUrl: string;
-  sessionKey: string;
+export interface CheckoutResult {
+  checkoutUrl: string;
+  sessionId: string;
+  orderId: string;
   tranId: string;
   amount: number;
+  currency: string;
 }
 
-export interface CallbackResult {
-  kind: "paid" | "refund_pending" | "already_processed" | "failed" | "cancelled";
+export interface WebhookResult {
+  kind:
+    | "paid"
+    | "failed"
+    | "expired"
+    | "refund_pending"
+    | "already_processed"
+    | "ignored";
   message: string;
-  payment?: PaymentDoc | null;
 }
-
-const sameAmount = (a: number | string | undefined, b: number): boolean =>
-  Math.round(Number(a) * 100) === Math.round(b * 100);
 
 const isDuplicateKey = (error: unknown): boolean =>
   error instanceof Error && (error as { code?: number }).code === 11000;
 
-export const createPaymentService = (options: { client?: SslCommerzClient } = {}) => {
-  const client = options.client ?? createSslCommerzClient(config.sslCommerz);
+const metadataOf = (session: Stripe.Checkout.Session) => {
+  const metadata = session.metadata ?? {};
+  return {
+    orderId: metadata.orderId ?? "",
+    buyerId: metadata.buyerId ?? "",
+    tranId: metadata.tranId ?? "",
+  };
+};
 
-  const paymentFor = (tranId: string) => Payment.findOne({ tranId }).exec();
+const paymentData = (
+  order: {
+    _id: Types.ObjectId;
+    batchId: Types.ObjectId;
+    tranId: string;
+    buyerEmail?: string;
+    operatorEmail?: string;
+    cropName?: string;
+  },
+  status: PaymentDoc["status"],
+  amount: number,
+  extra: Partial<PaymentDoc> = {},
+) => ({
+  orderId: order._id,
+  batchId: order.batchId,
+  tranId: order.tranId,
+  provider: "stripe" as const,
+  amount,
+  currency: config.stripe.currency,
+  status,
+  buyerEmail: order.buyerEmail,
+  operatorEmail: order.operatorEmail,
+  cropName: order.cropName,
+  ...extra,
+});
 
-  const paymentData = (
-    order: PaymentSource,
-    status: PaymentDoc["status"],
-    valId?: string,
-    cardType?: string,
-  ) => ({
-    orderId: order._id,
-    batchId: order.batchId,
-    tranId: order.tranId,
-    valId,
-    amount: order.totalAmount,
-    currency: "BDT",
-    status,
-    cardType,
-    buyerEmail: order.buyerEmail,
-    operatorEmail: order.operatorEmail,
-    cropName: order.cropName,
-  });
+export const createPaymentService = (
+  options: { gateway?: StripeGateway; stripeConfig?: typeof config.stripe } = {},
+) => {
+  const stripeConfig = options.stripeConfig ?? config.stripe;
+  // Lazy default gateway: importing the module must not require a live key.
+  const gw = (): StripeGateway => options.gateway ?? createStripeGateway(stripeConfig);
+  const currency = stripeConfig.currency.toLowerCase();
+
+  const paymentForTranId = (tranId: string) => Payment.findOne({ tranId }).exec();
+
+  const releaseReservation = async (
+    order: { batchId: Types.ObjectId; quantityKg: number },
+    session: mongoose.ClientSession,
+  ) => {
+    await Batch.updateOne(
+      {
+        _id: order.batchId,
+        reservedKg: { $gte: order.quantityKg },
+      },
+      { $inc: { reservedKg: -order.quantityKg } },
+      { session },
+    ).exec();
+  };
+
+  /** Recomputes the server-owned amount from the batch, never from the client. */
+  const assertAmount = (
+    order: { totalAmount: number; quantityKg: number },
+    batch: { pricePerKg: number; deliveryCharge: number } | null,
+  ) => {
+    if (!batch) throw new NotFoundError("Batch not found");
+    const expected = Math.round((order.quantityKg * batch.pricePerKg + batch.deliveryCharge) * 100) / 100;
+    if (Math.round(expected * 100) !== Math.round(order.totalAmount * 100)) {
+      throw new ConflictError("Batch price changed; please recreate the order");
+    }
+    return expected;
+  };
 
   return {
-    /** Step 1–7: create/reuse a pending order and open a gateway session. */
-    async initiate(orderId: string, buyerEmail: string): Promise<InitiateResult> {
+    /** Creates a Stripe Checkout Session for an existing pending buyer order. */
+    async createCheckoutSession(orderId: string, buyerEmail: string): Promise<CheckoutResult> {
       if (!isObjectId(orderId)) throw new BadRequestError("Invalid order id");
       const order = await Order.findById(orderId).exec();
       if (!order) throw new NotFoundError("Order not found");
       if (order.buyerEmail !== buyerEmail) {
         throw new ForbiddenError("You can only pay for your own orders");
       }
-      if (order.paymentStatus !== "unpaid" || order.status !== "pending") {
+      if (order.status !== "pending" || order.paymentStatus !== "unpaid") {
         throw new ConflictError("Order is not awaiting payment");
       }
 
       const batch = await Batch.findById(order.batchId).exec();
       if (!batch) throw new NotFoundError("Batch not found");
+      const amount = assertAmount(order, batch);
       if (batch.status !== "open") throw new ConflictError("Batch is not open");
       if (batch.availableKg < order.quantityKg) {
         throw new ConflictError("Batch no longer has enough stock");
       }
 
-      // Recalculate from the batch — never trust a stored/client amount.
-      const expected = order.quantityKg * batch.pricePerKg + batch.deliveryCharge;
-      if (!sameAmount(expected, order.totalAmount)) {
-        throw new ConflictError("Batch price changed; please recreate the order");
-      }
+      const successUrl = new URL(stripeConfig.successUrl);
+      successUrl.searchParams.set("session_id", "{CHECKOUT_SESSION_ID}");
+      successUrl.searchParams.set("orderId", order._id.toString());
+      const cancelUrl = new URL(stripeConfig.cancelUrl);
+      cancelUrl.searchParams.set("orderId", order._id.toString());
 
-      const session = await client.createSession({
+      const metadata = {
+        orderId: order._id.toString(),
+        buyerId: buyerEmail,
         tranId: order.tranId,
-        amount: order.totalAmount,
-        buyerName: order.buyerName,
-        buyerEmail: order.buyerEmail,
-        buyerPhone: order.buyerPhone,
-        deliveryAddress: order.deliveryAddress,
-        productName: order.batchTitle,
+      };
+
+      const session = await gw().createCheckoutSession({
+        mode: "payment",
+        customer_email: order.buyerEmail,
+        client_reference_id: order._id.toString(),
+        metadata,
+        payment_intent_data: { metadata },
+        line_items: [
+          {
+            quantity: order.quantityKg,
+            price_data: {
+              currency,
+              unit_amount: toMinorUnits(batch.pricePerKg),
+              product_data: {
+                name: order.batchTitle,
+                description: `${order.cropName} · ${order.farmName}`,
+              },
+            },
+          },
+          ...(batch.deliveryCharge > 0
+            ? [
+                {
+                  quantity: 1,
+                  price_data: {
+                    currency,
+                    unit_amount: toMinorUnits(batch.deliveryCharge),
+                    product_data: { name: "Delivery charge" },
+                  },
+                },
+              ]
+            : []),
+        ],
+        success_url: successUrl.toString(),
+        cancel_url: cancelUrl.toString(),
       });
+
+      if (!session.url) throw new PaymentError("Stripe did not return a Checkout URL");
+
+      await Payment.findOneAndUpdate(
+        { tranId: order.tranId },
+        {
+          $setOnInsert: {
+            orderId: order._id,
+            batchId: order.batchId,
+            tranId: order.tranId,
+            provider: "stripe",
+            amount,
+            currency,
+            status: "PENDING",
+          },
+          $set: { checkoutSessionId: session.id },
+        },
+        { upsert: true, returnDocument: "after", runValidators: true },
+      ).exec();
+
       return {
-        gatewayPageUrl: session.gatewayPageUrl,
-        sessionKey: session.sessionKey,
+        checkoutUrl: session.url,
+        sessionId: session.id,
+        orderId: order._id.toString(),
         tranId: order.tranId,
-        amount: order.totalAmount,
+        amount,
+        currency,
       };
     },
 
-    /**
-     * Success callback: authoritative Validation API check, then an atomic
-     * transaction that fulfils at most one order and deducts stock once.
-     */
-    async processSuccess(payload: CallbackPayload): Promise<CallbackResult> {
-      if (!payload.val_id) throw new BadRequestError("val_id is required");
-
-      const validation = await client.validate(payload.val_id);
-      if (validation.status !== "VALID" && validation.status !== "VALIDATED") {
-        throw new PaymentError("Payment was not validated by SSLCommerz", {
-          gatewayStatus: validation.status,
-        });
-      }
-
-      const tranId = validation.tranId || payload.tran_id;
-      if (!tranId) throw new BadRequestError("tran_id is required");
-
-      const order = await Order.findOne({ tranId }).exec();
-      if (!order) throw new NotFoundError("Order not found for this transaction");
-      if (validation.tranId && validation.tranId !== order.tranId) {
-        throw new ConflictError("Transaction id mismatch");
-      }
-      if (!sameAmount(validation.amount, order.totalAmount)) {
-        throw new ConflictError("Amount mismatch");
-      }
-      if (validation.currency !== "BDT") {
-        throw new ConflictError("Invalid currency — only BDT is accepted");
-      }
-
-      const existing = await paymentFor(order.tranId);
-      if (existing?.status === "VALID") {
-        return {
-          kind: "already_processed",
-          message: "Payment already processed",
-          payment: existing,
-        };
-      }
-
-      const session = await mongoose.startSession();
+    /** Verifies and applies a signed Stripe webhook event exactly once. */
+    async handleWebhook(rawBody: Buffer | string, signature: string): Promise<WebhookResult> {
+      const secret = requireConfigValue(stripeConfig.webhookSecret, "STRIPE_WEBHOOK_SECRET");
+      let event: Stripe.Event;
       try {
-        const result = await session.withTransaction(async () => {
-          const locked = await Order.findOneAndUpdate(
-            { _id: order._id, paymentStatus: "unpaid" },
-            { $set: { status: "confirmed", paymentStatus: "paid" } },
-            { session, returnDocument: "after" },
-          ).exec();
-          if (!locked) {
-            return { kind: "already_processed" as const, payment: await paymentFor(order.tranId) };
-          }
+        event = gw().constructEvent(rawBody, signature, secret);
+      } catch {
+        throw new BadRequestError("Invalid Stripe webhook signature");
+      }
 
-          // Atomic compare-and-set stock deduction — never read/modify/save.
-          const stock = await Batch.findOneAndUpdate(
-            {
-              _id: locked.batchId,
-              status: "open",
-              availableKg: { $gte: locked.quantityKg },
-            },
-            [
-              {
-                $set: {
-                  availableKg: { $subtract: ["$availableKg", locked.quantityKg] },
-                  reservedKg: {
-                    $cond: [
-                      { $gte: [{ $ifNull: ["$reservedKg", 0] }, locked.quantityKg] },
-                      { $subtract: [{ $ifNull: ["$reservedKg", 0] }, locked.quantityKg] },
-                      0,
-                    ],
-                  },
-                },
-              },
-            ],
-            { session, returnDocument: "after", updatePipeline: true },
-          ).exec();
+      const handled = new Set([
+        "checkout.session.completed",
+        "checkout.session.expired",
+        "payment_intent.payment_failed",
+        "payment_intent.succeeded",
+      ]);
+      if (!handled.has(event.type)) {
+        return { kind: "ignored", message: `Unhandled event: ${event.type}` };
+      }
 
-          if (!stock) {
-            await Order.updateOne(
-              { _id: locked._id },
-              { $set: { status: "cancelled", paymentStatus: "refund_pending" } },
-              { session },
-            ).exec();
-            const [payment] = await Payment.create(
-              [
-                paymentData(
-                  locked,
-                  "VALID",
-                  validation.valId,
-                  validation.cardType ?? payload.card_type,
-                ),
-              ],
-              { session },
+      if (await StripeEvent.exists({ eventId: event.id })) {
+        return { kind: "already_processed", message: "Webhook already processed" };
+      }
+
+      const dbSession = await mongoose.startSession();
+      try {
+        const result = await dbSession.withTransaction(async () => {
+          const eventDoc = new StripeEvent({ eventId: event.id, type: event.type });
+          await eventDoc.save({ session: dbSession });
+
+          if (event.type === "checkout.session.completed") {
+            return this.completeCheckout(
+              event.data.object as Stripe.Checkout.Session,
+              dbSession,
+              event.id,
             );
-            return { kind: "refund_pending" as const, payment };
           }
-
-          const [payment] = await Payment.create(
-            [
-              paymentData(
-                locked,
-                "VALID",
-                validation.valId,
-                validation.cardType ?? payload.card_type,
-              ),
-            ],
-            { session },
-          );
-          return { kind: "paid" as const, payment };
+          if (event.type === "checkout.session.expired") {
+            return this.expireCheckout(
+              event.data.object as Stripe.Checkout.Session,
+              dbSession,
+              event.id,
+            );
+          }
+          if (event.type === "payment_intent.payment_failed") {
+            return this.failPaymentIntent(
+              event.data.object as Stripe.PaymentIntent,
+              dbSession,
+              event.id,
+            );
+          }
+          return { kind: "already_processed" as const, message: "PaymentIntent succeeded is authoritative via checkout.session.completed" };
         });
-
-        if (result.kind === "paid") {
-          return { ...result, message: "Payment validated and order confirmed" };
-        }
-        if (result.kind === "refund_pending") {
-          return {
-            ...result,
-            message:
-              "Payment validated but stock is unavailable. Refund pending — manual refund action is required.",
-          };
-        }
-        return { ...result, message: "Payment already processed" };
+        return result as WebhookResult;
       } catch (error) {
         if (isDuplicateKey(error)) {
-          const payment = await paymentFor(order.tranId);
-          return { kind: "already_processed", message: "Payment already processed", payment };
+          return { kind: "already_processed", message: "Webhook already processed" };
         }
         throw error;
       } finally {
-        await session.endSession();
+        await dbSession.endSession();
       }
     },
 
-    /** Failure/cancel callbacks: finalize the order without touching stock. */
-    async processUnsuccessful(
-      payload: CallbackPayload,
-      outcome: "FAILED" | "CANCELLED",
-    ): Promise<CallbackResult> {
-      if (!payload.tran_id) throw new BadRequestError("tran_id is required");
-      const order = await Order.findOne({ tranId: payload.tran_id }).exec();
-      if (!order) throw new NotFoundError("Order not found for this transaction");
+    /** Internal: authoritative fulfillment of a paid Checkout Session. */
+    async completeCheckout(
+      session: Stripe.Checkout.Session,
+      dbSession: mongoose.ClientSession,
+      eventId: string,
+    ): Promise<WebhookResult> {
+      if (session.mode !== "payment") throw new BadRequestError("Unexpected Checkout mode");
+      if (session.payment_status !== "paid") {
+        throw new BadRequestError("Checkout Session is not paid");
+      }
+      const { orderId, buyerId, tranId } = metadataOf(session);
+      if (!isObjectId(orderId)) throw new BadRequestError("Invalid orderId in Stripe metadata");
+      if (session.currency !== currency) throw new BadRequestError("Currency mismatch");
 
-      const existing = await paymentFor(order.tranId);
-      if (order.paymentStatus !== "unpaid") {
-        return {
-          kind: "already_processed",
-          message: "Callback already processed",
-          payment: await paymentFor(order.tranId),
-        };
+      const order = await Order.findById(orderId).session(dbSession).exec();
+      if (!order) throw new NotFoundError("Order not found for Checkout Session");
+      if (buyerId !== order.buyerEmail || tranId !== order.tranId) {
+        throw new BadRequestError("Checkout Session does not belong to this order");
       }
-      if (existing) {
-        return {
-          kind: "already_processed",
-          message: "Callback already processed",
-          payment: existing,
-        };
+      if (session.client_reference_id && session.client_reference_id !== orderId) {
+        throw new BadRequestError("Checkout Session reference mismatch");
+      }
+      const expectedMinor = toMinorUnits(order.totalAmount);
+      if (session.amount_total === null || session.amount_total !== expectedMinor) {
+        throw new BadRequestError("Amount mismatch");
       }
 
-      const session = await mongoose.startSession();
-      try {
-        const result = await session.withTransaction(async () => {
-          const locked = await Order.findOneAndUpdate(
-            { _id: order._id, paymentStatus: "unpaid" },
-            { $set: { status: "failed" } },
-            { session, returnDocument: "after" },
-          ).exec();
-          if (!locked) {
-            return { kind: "already_processed" as const, payment: await paymentFor(order.tranId) };
-          }
-          // Release the reservation held by this now-failed/cancelled order.
-          await Batch.updateOne(
-            { _id: locked.batchId, reservedKg: { $gte: locked.quantityKg } },
-            { $inc: { reservedKg: -locked.quantityKg } },
-            { session },
-          ).exec();
-          const [payment] = await Payment.create(
-            [paymentData(locked, outcome, payload.val_id, payload.card_type)],
-            { session },
-          );
-          return {
-            kind: (outcome === "FAILED" ? "failed" : "cancelled") as "failed" | "cancelled",
-            payment,
-          };
-        });
-        return {
-          ...result,
-          message: outcome === "FAILED" ? "Payment failed" : "Payment cancelled",
-        };
-      } catch (error) {
-        if (isDuplicateKey(error)) {
-          return {
-            kind: "already_processed",
-            message: "Callback already processed",
-            payment: await paymentFor(order.tranId),
-          };
-        }
-        throw error;
-      } finally {
-        await session.endSession();
+      if (order.paymentStatus === "paid") {
+        return { kind: "already_processed", message: "Order already paid" };
       }
+      if (order.status !== "pending" || order.paymentStatus !== "unpaid") {
+        throw new ConflictError("Order is not awaiting payment");
+      }
+
+      const locked = await Order.findOneAndUpdate(
+        { _id: order._id, status: "pending", paymentStatus: "unpaid" },
+        { $set: { status: "confirmed", paymentStatus: "paid" } },
+        { session: dbSession, returnDocument: "after" },
+      ).exec();
+      if (!locked) {
+        return { kind: "already_processed", message: "Order already fulfilled" };
+      }
+
+      const stock = await Batch.findOneAndUpdate(
+        {
+          _id: locked.batchId,
+          status: "open",
+          availableKg: { $gte: locked.quantityKg },
+        },
+        [
+          {
+            $set: {
+              availableKg: { $subtract: ["$availableKg", locked.quantityKg] },
+              reservedKg: {
+                $cond: [
+                  { $gte: [{ $ifNull: ["$reservedKg", 0] }, locked.quantityKg] },
+                  { $subtract: [{ $ifNull: ["$reservedKg", 0] }, locked.quantityKg] },
+                  0,
+                ],
+              },
+            },
+          },
+        ],
+        { session: dbSession, returnDocument: "after", updatePipeline: true },
+      ).exec();
+
+      if (!stock) {
+        await Order.updateOne(
+          { _id: locked._id },
+          { $set: { status: "cancelled", paymentStatus: "refund_pending" } },
+          { session: dbSession },
+        ).exec();
+        await Payment.findOneAndUpdate(
+          { tranId: locked.tranId },
+          {
+            $set: {
+              ...paymentData(order, "VALID", order.totalAmount, {
+                eventId,
+                checkoutSessionId: session.id,
+                paymentIntentId:
+                  typeof session.payment_intent === "string"
+                    ? session.payment_intent
+                    : session.payment_intent?.id,
+                paidAt: new Date(),
+                failureReason: "Paid but stock unavailable — manual refund required",
+                metadata: { orderId, buyerId, tranId },
+              }),
+            },
+          },
+          { upsert: true, session: dbSession, runValidators: true },
+        ).exec();
+        return { kind: "refund_pending", message: "Paid but stock unavailable — manual refund required" };
+      }
+
+      await Payment.findOneAndUpdate(
+        { tranId: locked.tranId },
+        {
+          $set: {
+            ...paymentData(locked, "VALID", locked.totalAmount, {
+              checkoutSessionId: session.id,
+              paymentIntentId:
+                typeof session.payment_intent === "string"
+                  ? session.payment_intent
+                  : session.payment_intent?.id,
+              paidAt: new Date(),
+              metadata: { orderId, buyerId, tranId },
+            }),
+          },
+        },
+        { upsert: true, session: dbSession, runValidators: true },
+      ).exec();
+
+      return { kind: "paid", message: "Payment confirmed and stock deducted" };
     },
 
-    findByTranId: paymentFor,
+    /** Expired Checkout: never deduct stock, never mark paid. */
+    async expireCheckout(
+      session: Stripe.Checkout.Session,
+      dbSession: mongoose.ClientSession,
+      eventId: string,
+    ): Promise<WebhookResult> {
+      const { orderId, tranId } = metadataOf(session);
+      if (!isObjectId(orderId)) throw new BadRequestError("Invalid orderId in Stripe metadata");
+      const order = await Order.findById(orderId).session(dbSession).exec();
+      if (!order) throw new NotFoundError("Order not found for Checkout Session");
+      if (tranId !== order.tranId) throw new BadRequestError("Checkout Session does not belong to this order");
+      if (order.paymentStatus === "paid") {
+        return { kind: "already_processed", message: "Paid order cannot expire" };
+      }
+
+      await Order.findOneAndUpdate(
+        { _id: order._id, status: "pending", paymentStatus: "unpaid" },
+        { $set: { status: "cancelled" } },
+        { session: dbSession },
+      ).exec();
+      await releaseReservation(order, dbSession);
+      await Payment.findOneAndUpdate(
+        { tranId: order.tranId },
+        {
+          $set: {
+            ...paymentData(order, "EXPIRED", order.totalAmount, {
+              eventId,
+              checkoutSessionId: session.id,
+              failureReason: "Checkout Session expired",
+            }),
+          },
+        },
+        { upsert: true, session: dbSession, runValidators: true },
+      ).exec();
+      return { kind: "expired", message: "Checkout Session expired" };
+    },
+
+    /** Failed PaymentIntent: keep the order retryable, release the reservation. */
+    async failPaymentIntent(
+      intent: Stripe.PaymentIntent,
+      dbSession: mongoose.ClientSession,
+      eventId: string,
+    ): Promise<WebhookResult> {
+      const metadata = (intent.metadata ?? {}) as Record<string, string>;
+      const orderId = metadata.orderId ?? "";
+      if (!isObjectId(orderId)) throw new BadRequestError("Invalid orderId in PaymentIntent metadata");
+      const order = await Order.findById(orderId).session(dbSession).exec();
+      if (!order) throw new NotFoundError("Order not found for PaymentIntent");
+      if (metadata.tranId && metadata.tranId !== order.tranId) {
+        throw new BadRequestError("PaymentIntent does not belong to this order");
+      }
+      if (order.paymentStatus === "paid") {
+        return { kind: "already_processed", message: "Paid order cannot fail" };
+      }
+
+      await releaseReservation(order, dbSession);
+      await Payment.findOneAndUpdate(
+        { tranId: order.tranId },
+        {
+          $set: {
+            ...paymentData(order, "FAILED", order.totalAmount, {
+              eventId,
+              paymentIntentId: intent.id,
+              failureReason:
+                intent.last_payment_error?.message ?? "Payment failed",
+            }),
+          },
+        },
+        { upsert: true, session: dbSession, runValidators: true },
+      ).exec();
+      return { kind: "failed", message: "Payment failed; order remains retryable" };
+    },
+
+    /** Server-side verification endpoint: database state only. */
+    async verifyForBuyer(orderId: string, buyerEmail: string) {
+      if (!isObjectId(orderId)) throw new BadRequestError("Invalid order id");
+      const order = await Order.findOne({ _id: orderId, buyerEmail }).populate("batchId").exec();
+      if (!order) throw new NotFoundError("Order not found");
+      const payment = await Payment.findOne({ orderId: order._id }).exec();
+      return {
+        orderId: order._id.toString(),
+        batchId: order.batchId.toString(),
+        status: order.status,
+        paymentStatus: order.paymentStatus,
+        quantityKg: order.quantityKg,
+        totalAmount: order.totalAmount,
+        currency: payment?.currency ?? currency,
+        batchTitle: order.batchTitle,
+        cropName: order.cropName,
+        tranId: order.tranId,
+        checkoutSessionId: payment?.checkoutSessionId,
+        paymentIntentId: payment?.paymentIntentId,
+        paidAt: payment?.paidAt ?? null,
+        failureReason: payment?.failureReason ?? null,
+      };
+    },
 
     findAll(): Promise<PaymentDoc[]> {
       return Payment.find().exec();
@@ -331,9 +509,7 @@ export const createPaymentService = (options: { client?: SslCommerzClient } = {}
       return Payment.find({ operatorEmail }).exec();
     },
 
-    findByOrderId(orderId: string): Promise<PaymentDoc | null> {
-      return Payment.findOne({ orderId }).exec();
-    },
+    findByTranId: paymentForTranId,
 
     async findPageByBuyer(
       buyerEmail: string,
@@ -349,16 +525,6 @@ export const createPaymentService = (options: { client?: SslCommerzClient } = {}
       return pageResponse("payments", payments, total, page, limit);
     },
   };
-};
-
-type PaymentSource = {
-  _id: mongoose.Types.ObjectId;
-  batchId: mongoose.Types.ObjectId;
-  tranId: string;
-  totalAmount: number;
-  buyerEmail: string;
-  operatorEmail: string;
-  cropName: string;
 };
 
 export const paymentService = createPaymentService();

@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { toNodeHandler } from "better-auth/node";
 import routes from "./routes/index.js";
 import { getAuth } from "./lib/auth.js";
+import { paymentController } from "./modules/payment/payment.controller.js";
 import { corsOptions } from "./config/cors.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
 import { healthHandler } from "./utils/health.js";
@@ -18,6 +19,14 @@ app.use(cors(corsOptions));
 // Better Auth must see the raw request stream, so its handler is mounted
 // before the JSON/urlencoded body parsers and before the REST routers.
 app.all("/api/auth/*splat", (req, res) => toNodeHandler(getAuth())(req, res));
+
+// Stripe webhooks require the exact raw body for signature verification, so
+// this route MUST be registered before express.json().
+app.post(
+  "/api/payments/webhook",
+  express.raw({ type: "application/json" }),
+  (req, res) => paymentController.webhook(req, res),
+);
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));

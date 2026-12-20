@@ -27,30 +27,9 @@ describe("loadConfig", () => {
     assert.ok(config.auth.secret.length >= 32);
     assert.deepEqual(config.auth.algorithms, ["EdDSA"]);
     assert.equal(config.auth.rateLimitMax, 30);
-    assert.equal(config.sslCommerz.isSandbox, true);
-    assert.equal(config.sslCommerz.baseUrl, "https://sandbox.sslcommerz.com");
     assert.equal(config.gemini.model, "gemini-4-hydrogen");
     assert.equal(config.gemini.rateLimitMax, 10);
     assert.equal(config.gemini.rateLimitWindowMs, 3600000);
-  });
-
-  it("derives SSLCommerz return URLs from CLIENT_URL", () => {
-    const config = loadConfig({
-      ...baseEnv,
-      CLIENT_URL: "https://krishihaat.example",
-    });
-    assert.equal(config.sslCommerz.successUrl, "https://krishihaat.example/payment/success");
-    assert.equal(config.sslCommerz.failUrl, "https://krishihaat.example/payment/fail");
-    assert.equal(config.sslCommerz.cancelUrl, "https://krishihaat.example/payment/cancel");
-  });
-
-  it("uses the live SSLCommerz host when sandbox is disabled", () => {
-    const config = loadConfig({
-      ...baseEnv,
-      SSLCOMMERZ_IS_SANDBOX: "false",
-    });
-    assert.equal(config.sslCommerz.isSandbox, false);
-    assert.equal(config.sslCommerz.baseUrl, "https://securepay.sslcommerz.com");
   });
 
   it("respects explicitly provided values", () => {
@@ -65,7 +44,6 @@ describe("loadConfig", () => {
       AUTH_JWT_ISSUER: "https://issuer.example",
       AUTH_JWT_AUDIENCE: "https://audience.example",
       AUTH_JWT_ALGORITHMS: "EdDSA, ES256",
-      SSLCOMMERZ_BASE_URL: "https://custom.example",
       GEMINI_API_KEY: "key",
       GEMINI_MODEL: "gemini-2.5-flash",
     });
@@ -77,7 +55,6 @@ describe("loadConfig", () => {
     assert.equal(config.auth.issuer, "https://issuer.example");
     assert.equal(config.auth.audience, "https://audience.example");
     assert.deepEqual(config.auth.algorithms, ["EdDSA", "ES256"]);
-    assert.equal(config.sslCommerz.baseUrl, "https://custom.example");
     assert.equal(config.gemini.apiKey, "key");
     assert.equal(config.gemini.model, "gemini-2.5-flash");
   });

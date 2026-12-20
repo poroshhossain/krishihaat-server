@@ -57,9 +57,9 @@ describe("operator dashboard aggregation", () => {
       operatorName: "Op", operatorEmail: email, farmName: "Farm", status: "open",
     });
     await Payment.create([
-      { orderId: new mongoose.Types.ObjectId(), batchId: batch._id, tranId: `p-${Date.now()}-1`, amount: 520, currency: "BDT", status: "VALID", operatorEmail: email, cropName: "Mango" },
-      { orderId: new mongoose.Types.ObjectId(), batchId: batch._id, tranId: `p-${Date.now()}-2`, amount: 270, currency: "BDT", status: "VALID", operatorEmail: email, cropName: "Mango" },
-      { orderId: new mongoose.Types.ObjectId(), batchId: batch._id, tranId: `p-${Date.now()}-3`, amount: 99, currency: "BDT", status: "FAILED", operatorEmail: email, cropName: "Mango" },
+      { orderId: new mongoose.Types.ObjectId(), batchId: batch._id, tranId: `p-${Date.now()}-1`, amount: 520, currency: "bdt", status: "VALID", operatorEmail: email, cropName: "Mango" },
+      { orderId: new mongoose.Types.ObjectId(), batchId: batch._id, tranId: `p-${Date.now()}-2`, amount: 270, currency: "bdt", status: "VALID", operatorEmail: email, cropName: "Mango" },
+      { orderId: new mongoose.Types.ObjectId(), batchId: batch._id, tranId: `p-${Date.now()}-3`, amount: 99, currency: "bdt", status: "FAILED", operatorEmail: email, cropName: "Mango" },
     ]);
     await Order.create({
       batchId: batch._id, batchTitle: batch.title, cropName: batch.cropName, image: batch.image,

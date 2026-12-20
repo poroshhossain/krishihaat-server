@@ -11,7 +11,7 @@
 | 2   | `crops`                          | `Crop`         | Admin               | Master crop catalog                                 |
 | 3   | `batches`                        | `Batch`        | Verified operator   | One upcoming harvest of one crop                    |
 | 4   | `orders`                         | `Order`        | User                | Buyer pre-order of N kg from one batch              |
-| 5   | `payments`                       | `Payment`      | SSLCommerz flow     | Every transaction record                            |
+| 5   | `payments`                       | `Payment`      | Stripe Checkout flow     | Every transaction record                            |
 
 **Critical mapping note:** Better Auth's MongoDB adapter uses the singular `user` collection. The Mongoose `User` model maps to `collection: "user"`, so there is **one** user collection, not `users` + `user`. Auth-managed `session`, `account`, `verification`, and `jwks` collections are not business collections and are not counted.
 
@@ -144,7 +144,7 @@ crops ──1────< batches               batches.cropId  -> crops._id
 | `totalAmount`                                       | Number                     | required           | Server-derived: `quantityKg × pricePerKg + deliveryCharge`               |
 | `status`                                            | String enum                | `pending`          | `pending`, `confirmed`, `dispatched`, `delivered`, `failed`, `cancelled` |
 | `paymentStatus`                                     | String enum                | `unpaid`           | `unpaid`, `paid`, `refund_pending`                                       |
-| `tranId`                                            | String                     | required           | unique — idempotency key sent to SSLCommerz                              |
+| `tranId`                                            | String                     | required           | unique internal reference included in Stripe metadata                              |
 | `createdAt` / `updatedAt`                           | Date                       | timestamps         | —                                                                        |
 
 **Invariants**
@@ -172,7 +172,7 @@ crops ──1────< batches               batches.cropId  -> crops._id
 | `orderId`                                 | ObjectId ref `Order` | required           | Paid order                                |
 | `batchId`                                 | ObjectId ref `Batch` | required           | Paid batch                                |
 | `tranId`                                  | String               | required           | unique, same as order                     |
-| `valId`                                   | String               | optional           | SSLCommerz validation ID (valid payments) |
+| `valId`                                   | String               | optional           | Stripe Checkout Session ID |
 | `amount`                                  | Number               | required           | BDT                                       |
 | `currency`                                | String               | `BDT`              | —                                         |
 | `status`                                  | String enum          | required           | `VALID`, `FAILED`, `CANCELLED`            |

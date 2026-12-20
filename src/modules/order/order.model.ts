@@ -79,7 +79,7 @@ const orderSchema = new Schema<OrderDoc>(
       enum: [...PAYMENT_STATUSES],
       default: "unpaid",
     },
-    // Unique transaction ID sent to SSLCommerz.
+    // Unique internal payment reference shared with Stripe metadata.
     tranId: { type: String, required: true, trim: true },
   },
   { timestamps: true },

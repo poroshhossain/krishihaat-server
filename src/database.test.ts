@@ -8,7 +8,7 @@ import { Batch } from "./modules/batch/batch.model.js";
 import { Crop, CROP_CATEGORIES } from "./modules/crop/crop.model.js";
 import { orderService } from "./modules/order/order.service.js";
 import { Order } from "./modules/order/order.model.js";
-import { Payment, PAYMENT_CURRENCIES } from "./modules/payment/payment.model.js";
+import { Payment } from "./modules/payment/payment.model.js";
 import { User, BD_DISTRICTS } from "./modules/user/user.model.js";
 
 let mongod: MongoMemoryServer;
@@ -122,7 +122,10 @@ describe("indexes", () => {
       "tranId_1",
       "orderId_1",
       "batchId_1_status_1",
-      "cropName_1_createdAt_-1",
+      "checkoutSessionId_1",
+      "paymentIntentId_1",
+      "eventId_1",
+      "currency_1_status_1_createdAt_-1",
       "status_1_createdAt_-1",
       "createdAt_-1",
     ]) {
@@ -350,16 +353,17 @@ describe("schema validation", () => {
       tranId: order.tranId,
       amount: order.totalAmount,
       status: "VALID" as const,
-      cardType: "VISA",
+      currency: "bdt",
+      provider: "stripe" as const,
     };
 
-    assert.ok(PAYMENT_CURRENCIES.includes("BDT"));
     const payment = await Payment.create(paymentData);
-    assert.equal(payment.currency, "BDT");
+    assert.equal(payment.currency, "bdt");
+    assert.equal(payment.provider, "stripe");
     assert.ok(payment.createdAt instanceof Date);
 
-    await assertInvalid(new Payment({ ...paymentData, status: "PENDING" }), "status");
-    await assertInvalid(new Payment({ ...paymentData, currency: "USD" }), "currency");
+    await assertInvalid(new Payment({ ...paymentData, status: "UNKNOWN" }), "status");
+    await assertInvalid(new Payment({ ...paymentData, provider: "sslcommerz" }), "provider");
     await assert.rejects(() => Payment.create(paymentData), isDuplicateKey);
 
     const populated = await Payment.findById(payment._id).populate("orderId");

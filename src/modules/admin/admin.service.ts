@@ -116,7 +116,7 @@ export const adminService = {
           status: 1,
           amount: 1,
           currency: 1,
-          cardType: 1,
+          provider: 1,
           buyerEmail: 1,
           operatorEmail: 1,
           cropName: 1,

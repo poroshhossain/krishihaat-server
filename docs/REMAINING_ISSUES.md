@@ -8,9 +8,9 @@ These are known gaps. They are documented rather than silently assumed.
 
 ## External integrations (not exercised with live credentials)
 
-2. **Live SSLCommerz sandbox smoke test not run.** All callback/idempotency/oversell behaviour is tested with an injected fake gateway and a replica-set MongoDB. Before production, run one real sandbox checkout with `SSLCOMMERZ_*` credentials and confirm `GatewayPageURL`, validation API responses and callback redirects.
+2. **Live Stripe test-mode checkout not run.** Webhook/idempotency/oversell behaviour is tested with an injected fake gateway and a replica-set MongoDB. Before production, run one real test-mode checkout with Stripe CLI webhook forwarding and confirm Checkout Session metadata, signature verification and one-time stock deduction.
 3. **Real Gemini API call not made.** Tests inject a fake Gemini client and never spend quota. Verify the configured model (`gemini-4-hydrogen` by default) is available to the deployed API key, and monitor free-tier quota. Error mapping for 429/RESOURCE_EXHAUSTED is implemented but only simulated.
-4. **IPN hash verification (`verify_sign`/`verify_key`) is not implemented.** Published algorithms differ across SSLCommerz SDKs. The server relies on the authoritative Validation API, which is sufficient for the success path; add hash verification if the deployed gateway requires it.
+4. **Stripe webhook signing secret must be configured** in every environment; unsigned events are rejected.
 5. **Refunds are manual.** `paymentStatus: "refund_pending"` records state only; no refund API call is made. An operations process must issue refunds and reconcile them.
 
 ## Authentication / client integration
@@ -22,7 +22,7 @@ These are known gaps. They are documented rather than silently assumed.
 
 8. **AI rate limiting is in-process only.** `createAiRateLimit` is an in-memory fixed window; multiple server instances will not share counters. Use Redis or an API gateway limiter in a multi-instance deployment.
 9. **Admin list endpoints are not paginated.** The assignment did not request pagination for `/api/admin/*`; large datasets should add `skip`/`limit` and indexes later.
-10. **Reconciliation job for lost SSLCommerz callbacks is not implemented.** The client (`queryByTranId`) exists in `sslcommerz.client.ts`, but no scheduled job invokes it.
+10. **Reconciliation job for lost Stripe webhooks is not implemented.** Add a scheduled job that retrieves Checkout Sessions for orders still `pending`/`unpaid`.
 11. **No deployment smoke test or CI pipeline.** Build/test/lint are local verification only; add CI with secret scanning and a post-deploy health check.
 
 ## Documentation

@@ -174,8 +174,7 @@ before(async () => {
       tranId: `KH-${tag()}`,
       amount,
       status,
-      currency: "BDT",
-      cardType: "VISA",
+      currency: "bdt",
       buyerEmail: "buyer@example.com",
       operatorEmail: "operator@example.com",
       cropName: crop.name,
@@ -346,7 +345,7 @@ describe("admin batch and payment views", () => {
         "operatorEmail",
         "cropName",
         "amount",
-        "cardType",
+        "provider",
         "createdAt",
       ]) {
         assert.ok(key in payment, `missing ${key}`);
@@ -358,7 +357,7 @@ describe("admin batch and payment views", () => {
     assert.equal(failedList.length, 1);
     assert.equal(failedList[0].status, "FAILED");
     assert.equal(
-      (await call("/api/admin/payments?status=PENDING", { token: await admin() })).status,
+      (await call("/api/admin/payments?status=UNKNOWN", { token: await admin() })).status,
       422,
     );
   });

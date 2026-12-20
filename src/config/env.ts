@@ -22,15 +22,18 @@ export interface AuthConfig {
   rateLimitMax: number;
 }
 
-export interface SslCommerzConfig {
-  storeId?: string;
-  storePassword?: string;
-  isSandbox: boolean;
-  baseUrl: string;
+export interface StripeConfig {
+  /** Server-only Stripe secret key. */
+  secretKey?: string;
+  /** Server-only webhook signing secret. */
+  webhookSecret?: string;
+  /** Lowercase ISO currency code. BDT is a supported Stripe presentment currency. */
+  currency: string;
   successUrl: string;
-  failUrl: string;
   cancelUrl: string;
-  ipnUrl?: string;
+  /** Public origins used to validate redirect URLs. */
+  frontendUrl: string;
+  backendUrl: string;
 }
 
 export interface GeminiConfig {
@@ -51,7 +54,7 @@ export interface AppConfig {
   corsOrigin: string;
   corsOrigins: string[];
   auth: AuthConfig;
-  sslCommerz: SslCommerzConfig;
+  stripe: StripeConfig;
   gemini: GeminiConfig;
 }
 
@@ -77,14 +80,13 @@ const envSchema = z.object({
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
-  SSLCOMMERZ_STORE_ID: z.string().optional(),
-  SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
-  SSLCOMMERZ_IS_SANDBOX: z.string().optional(),
-  SSLCOMMERZ_BASE_URL: z.string().optional(),
-  SSLCOMMERZ_SUCCESS_URL: z.string().optional(),
-  SSLCOMMERZ_FAIL_URL: z.string().optional(),
-  SSLCOMMERZ_CANCEL_URL: z.string().optional(),
-  SSLCOMMERZ_IPN_URL: z.string().optional(),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_CURRENCY: z.string().default("bdt"),
+  STRIPE_SUCCESS_URL: z.string().optional(),
+  STRIPE_CANCEL_URL: z.string().optional(),
+  FRONTEND_URL: z.string().optional(),
+  BACKEND_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-4-hydrogen"),
   AI_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
@@ -122,7 +124,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
   const isProduction = parsed.NODE_ENV === "production";
   const port = parsePort(parsed.PORT, 5000);
   const corsOrigins = parseList(parsed.CORS_ORIGINS ?? parsed.CORS_ORIGIN ?? parsed.CLIENT_URL);
-  const isSandbox = parseBoolean(parsed.SSLCOMMERZ_IS_SANDBOX, true);
+  const frontendUrl = parsed.FRONTEND_URL ?? parsed.CLIENT_URL;
+  const backendUrl = parsed.BACKEND_URL ?? `http://localhost:${port}`;
   // Auth is now hosted by this server; default to its own origin, not the client.
   const authBaseUrl = parsed.AUTH_BASE_URL ?? `http://localhost:${port}`;
   const configuredAlgorithms = parseList(parsed.AUTH_JWT_ALGORITHMS);
@@ -148,17 +151,14 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
       cookieDomain: parsed.AUTH_COOKIE_DOMAIN,
       rateLimitMax: parsed.AUTH_RATE_LIMIT_MAX,
     },
-    sslCommerz: {
-      storeId: parsed.SSLCOMMERZ_STORE_ID,
-      storePassword: parsed.SSLCOMMERZ_STORE_PASSWORD,
-      isSandbox,
-      baseUrl:
-        parsed.SSLCOMMERZ_BASE_URL ??
-        (isSandbox ? "https://sandbox.sslcommerz.com" : "https://securepay.sslcommerz.com"),
-      successUrl: parsed.SSLCOMMERZ_SUCCESS_URL ?? `${parsed.CLIENT_URL}/payment/success`,
-      failUrl: parsed.SSLCOMMERZ_FAIL_URL ?? `${parsed.CLIENT_URL}/payment/fail`,
-      cancelUrl: parsed.SSLCOMMERZ_CANCEL_URL ?? `${parsed.CLIENT_URL}/payment/cancel`,
-      ipnUrl: parsed.SSLCOMMERZ_IPN_URL,
+    stripe: {
+      secretKey: parsed.STRIPE_SECRET_KEY,
+      webhookSecret: parsed.STRIPE_WEBHOOK_SECRET,
+      currency: parsed.STRIPE_CURRENCY.trim().toLowerCase(),
+      successUrl: parsed.STRIPE_SUCCESS_URL ?? `${frontendUrl}/payment/success`,
+      cancelUrl: parsed.STRIPE_CANCEL_URL ?? `${frontendUrl}/payment/cancel`,
+      frontendUrl,
+      backendUrl,
     },
     gemini: {
       apiKey: parsed.GEMINI_API_KEY,

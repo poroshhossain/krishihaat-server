@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { validate } from "../../middlewares/validate.js";
-import { listMyPaymentsQuerySchema } from "./payment.validation.js";
 import {
   type AuthMiddlewares,
   verifyBuyer,
@@ -9,15 +8,14 @@ import {
 } from "../auth/auth.middleware.js";
 import { createPaymentController, paymentController } from "./payment.controller.js";
 import {
-  cancelCallbackSchema,
-  failCallbackSchema,
-  initiatePaymentSchema,
-  successCallbackSchema,
+  checkoutSessionSchema,
+  listMyPaymentsQuerySchema,
 } from "./payment.validation.js";
 
 type PaymentAuth = Pick<AuthMiddlewares, "verifyToken" | "verifyUser" | "verifyBuyer">;
 type PaymentController = ReturnType<typeof createPaymentController>;
 
+/** The Stripe webhook is mounted separately with a raw body parser. */
 export const createPaymentRouter = (
   auth: PaymentAuth,
   controller: PaymentController = paymentController,
@@ -25,19 +23,14 @@ export const createPaymentRouter = (
   const router = Router();
   const authenticated = [auth.verifyToken, auth.verifyUser] as const;
 
-  // Gateway callbacks are public; only server-side validation makes them trustworthy.
-  router.post("/success", validate({ body: successCallbackSchema }), controller.success);
-  router.post("/ipn", validate({ body: successCallbackSchema }), controller.success);
-  router.post("/fail", validate({ body: failCallbackSchema }), controller.fail);
-  router.post("/cancel", validate({ body: cancelCallbackSchema }), controller.cancel);
-
   router.post(
-    "/initiate",
+    "/checkout-session",
     ...authenticated,
     auth.verifyBuyer,
-    validate({ body: initiatePaymentSchema }),
-    controller.initiate,
+    validate({ body: checkoutSessionSchema }),
+    controller.checkoutSession,
   );
+  router.get("/verify/:orderId", ...authenticated, auth.verifyBuyer, controller.verify);
   router.get(
     "/my",
     ...authenticated,

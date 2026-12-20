@@ -1,36 +1,41 @@
 import type { Request, Response } from "express";
-import { NotFoundError } from "../../errors/AppError.js";
-import { paymentService, type CallbackPayload, type PaymentService } from "./payment.service.js";
-import { listMyPaymentsQuerySchema, type ListMyPaymentsQuery } from "./payment.validation.js";
-
-const scopeFor = (req: Request, service: PaymentService) => {
-  const email = req.auth?.email ?? "";
-  switch (req.auth?.role) {
-    case "user":
-      return service.findAllByBuyer(email);
-    case "operator":
-      return service.findAllByOperator(email);
-    default:
-      return service.findAll();
-  }
-};
+import { BadRequestError, NotFoundError } from "../../errors/AppError.js";
+import {
+  listMyPaymentsQuerySchema,
+  type ListMyPaymentsQuery,
+} from "./payment.validation.js";
+import { paymentService, type PaymentService } from "./payment.service.js";
 
 export const createPaymentController = (service: PaymentService) => ({
-  async initiate(req: Request, res: Response): Promise<Response> {
-    const result = await service.initiate(req.body.orderId, req.auth?.email ?? "");
+  /** Creates a Stripe Checkout Session for the authenticated buyer's order. */
+  async checkoutSession(req: Request, res: Response): Promise<Response> {
+    const result = await service.createCheckoutSession(
+      String(req.body.orderId),
+      req.auth?.email ?? "",
+    );
     return res.status(200).json(result);
   },
 
-  async success(req: Request, res: Response): Promise<Response> {
-    return res.json(await service.processSuccess(req.body as CallbackPayload));
+  /**
+   * Public Stripe webhook. `req.body` must be the raw Buffer verified by the
+   * Stripe SDK before anything else happens.
+   */
+  async webhook(req: Request, res: Response): Promise<Response> {
+    const signature = req.headers["stripe-signature"];
+    if (typeof signature !== "string" || !signature) {
+      throw new BadRequestError("Missing Stripe-Signature header");
+    }
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(String(req.body ?? ""));
+    const result = await service.handleWebhook(rawBody, signature);
+    return res.status(200).json(result);
   },
 
-  async fail(req: Request, res: Response): Promise<Response> {
-    return res.json(await service.processUnsuccessful(req.body as CallbackPayload, "FAILED"));
-  },
-
-  async cancel(req: Request, res: Response): Promise<Response> {
-    return res.json(await service.processUnsuccessful(req.body as CallbackPayload, "CANCELLED"));
+  /** Buyer-owned, database-backed payment status. */
+  async verify(req: Request, res: Response): Promise<Response> {
+    if (!req.auth) throw new NotFoundError("Authentication required");
+    return res.json(
+      await service.verifyForBuyer(String(req.params.orderId), req.auth.email),
+    );
   },
 
   async findMine(req: Request, res: Response): Promise<Response> {
@@ -40,8 +45,8 @@ export const createPaymentController = (service: PaymentService) => ({
     return res.json(await service.findPageByBuyer(req.auth.email, query));
   },
 
-  async findAll(req: Request, res: Response): Promise<Response> {
-    return res.json(await scopeFor(req, service));
+  async findAll(_req: Request, res: Response): Promise<Response> {
+    return res.json(await service.findAll());
   },
 
   async findById(req: Request, res: Response): Promise<Response> {

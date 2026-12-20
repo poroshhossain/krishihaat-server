@@ -1,90 +1,94 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import express, { type Express } from "express";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import Stripe from "stripe";
 import { after, before, describe, it } from "node:test";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
+
 import { errorHandler } from "../../middlewares/error.middleware.js";
 import {
   createAuthMiddlewares,
   type AuthMiddlewares,
-  type AuthUserRecord,
 } from "../auth/auth.middleware.js";
 import { createTokenVerifier } from "../auth/auth.verifier.js";
 import { Batch } from "../batch/batch.model.js";
-import { Crop } from "../crop/crop.model.js";
 import { Order } from "../order/order.model.js";
 import { Payment } from "./payment.model.js";
+import { StripeEvent } from "./stripe-event.model.js";
 import { createPaymentController } from "./payment.controller.js";
 import { createPaymentRouter } from "./payment.route.js";
 import { createPaymentService } from "./payment.service.js";
-import type { SslCommerzClient, ValidationResponse } from "./sslcommerz.client.js";
+import type { StripeGateway } from "./stripe.client.js";
 
 const ISSUER = "https://auth.example";
-const tag = () => randomUUID().slice(0, 8);
-
-const users: Record<string, AuthUserRecord> = {
-  "buyer@example.com": {
-    id: "b1",
-    name: "Buyer",
-    email: "buyer@example.com",
-    role: "user",
-    isVerified: false,
-  },
-  "buyer2@example.com": {
-    id: "b2",
-    name: "Buyer Two",
-    email: "buyer2@example.com",
-    role: "user",
-    isVerified: false,
-  },
-  "operator@example.com": {
-    id: "o1",
-    name: "Operator",
-    email: "operator@example.com",
-    role: "operator",
-    isVerified: true,
-    farmName: "Farm",
-  },
-  "admin@example.com": {
-    id: "a1",
-    name: "Admin",
-    email: "admin@example.com",
-    role: "admin",
-    isVerified: false,
-  },
-};
+const WEBHOOK_SECRET = "whsec_test";
+const tag = () => new mongoose.Types.ObjectId().toString().slice(-8);
 
 let replSet: MongoMemoryReplSet;
 let server: Server;
 let baseUrl: string;
 let signToken: (email: string) => Promise<string>;
-let validation: ValidationResponse;
-let sessionCalls = 0;
+let validSignature = true;
+let lastSession: Stripe.Checkout.Session;
+let lastEvent: Stripe.Event;
+let createdSessions = 0;
 
-const fakeClient: SslCommerzClient = {
-  async createSession(input) {
-    sessionCalls += 1;
-    return {
-      gatewayPageUrl: `https://sandbox.sslcommerz.example/${input.tranId}`,
-      sessionKey: "fake-session-key",
-    };
+const session = (overrides: Record<string, unknown> = {}): Stripe.Checkout.Session =>
+  ({
+    id: `cs_test_${tag()}`,
+    object: "checkout.session",
+    mode: "payment",
+    payment_status: "paid",
+    currency: "bdt",
+    amount_total: 0,
+    client_reference_id: "",
+    metadata: {},
+    payment_intent: `pi_${tag()}`,
+    ...overrides,
+  }) as Stripe.Checkout.Session;
+
+const fakeGateway: StripeGateway = {
+  async createCheckoutSession(params) {
+    createdSessions += 1;
+    lastSession = session({
+      amount_total: params.line_items?.reduce(
+        (sum, item) =>
+          sum +
+          (item.price_data?.unit_amount ?? 0) * (item.quantity ?? 1),
+        0,
+      ),
+      client_reference_id: params.client_reference_id,
+      metadata: params.metadata,
+      payment_intent_data: params.payment_intent_data,
+      success_url: params.success_url,
+      cancel_url: params.cancel_url,
+    }) as unknown as Stripe.Checkout.Session;
+    return { ...lastSession, url: `https://checkout.stripe.test/${lastSession.id}` } as Stripe.Checkout.Session;
   },
-  async validate(valId) {
-    return { ...validation, valId };
+  async retrieveSession(id) {
+    return { ...lastSession, id } as Stripe.Checkout.Session;
   },
-  async queryByTranId(tranId) {
-    return { status: "VALID", tranId, amount: validation.amount, currency: "BDT" };
+  constructEvent(_payload, _signature, secret) {
+    if (!validSignature || secret !== WEBHOOK_SECRET) {
+      throw new Error("Invalid signature");
+    }
+    return lastEvent;
   },
 };
 
-type CallOptions = { method?: string; token?: string; body?: unknown };
+const users: Record<string, { id: string; role: string; email: string; name: string; isVerified: boolean }> = {
+  "buyer@example.com": { id: "buyer-id", email: "buyer@example.com", role: "user", name: "Buyer", isVerified: false },
+  "other@example.com": { id: "other-id", email: "other@example.com", role: "user", name: "Other", isVerified: false },
+  "operator@example.com": { id: "op-id", email: "operator@example.com", role: "operator", name: "Op", isVerified: true },
+};
+
+type CallOptions = { method?: string; token?: string; body?: unknown; correlationId?: string };
 const call = async (path: string, options: CallOptions = {}) => {
   const headers: Record<string, string> = {};
-  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.body !== undefined) headers["content-type"] = "application/json";
   const response = await fetch(`${baseUrl}${path}`, {
     method: options.method ?? "GET",
@@ -97,56 +101,46 @@ const call = async (path: string, options: CallOptions = {}) => {
   };
 };
 
-const setValidation = (
-  tranId: string,
-  amount: number,
-  overrides: Partial<ValidationResponse> = {},
-) => {
-  validation = {
-    status: "VALID",
-    tranId,
-    valId: `val-${tag()}`,
-    amount,
-    currency: "BDT",
-    cardType: "VISA",
-    ...overrides,
+const webhook = async (event: Stripe.Event, signature = "test-signature") => {
+  // The fake gateway verifies the "signature" and returns the current event.
+  lastEvent = event;
+  const response = await fetch(`${baseUrl}/api/payments/webhook`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "stripe-signature": signature },
+    body: JSON.stringify(event),
+  });
+  return {
+    status: response.status,
+    body: (await response.json().catch(() => null)) as Record<string, unknown> | null,
   };
 };
 
-const successBody = (tranId: string, amount: number) => ({
-  val_id: validation.valId,
-  tran_id: tranId,
-  amount: String(amount),
-  currency: "BDT",
-  status: "VALID",
-});
-
-const createFixture = async (overrides: Record<string, unknown> = {}) => {
-  const crop = await Crop.create({ name: `Pay-Crop-${tag()}`, category: "Fruit" });
-  const batch = await Batch.create({
-    cropId: crop._id,
-    cropName: crop.name,
-    category: crop.category,
-    title: `Pay Batch ${tag()}`,
-    description: "Fresh mangoes packed with care",
-    image: "https://example.com/batch.jpg",
+const cropId = () => new mongoose.Types.ObjectId();
+const makeBatch = async (overrides: Record<string, unknown> = {}) =>
+  Batch.create({
+    cropId: cropId(),
+    cropName: "Mango",
+    category: "Fruit",
+    title: "Test harvest",
+    description: "Fresh mangoes",
     district: "Rajshahi",
-    harvestDate: new Date(Date.now() + 20 * 86400000),
+    harvestDate: new Date(Date.now() + 8.64e7),
     totalKg: 100,
-    availableKg: 10,
+    availableKg: 100,
+    reservedKg: 0,
     pricePerKg: 50,
-    minOrderKg: 1,
+    minOrderKg: 5,
     deliveryCharge: 20,
-    operatorName: "Operator",
+    operatorName: "Op",
     operatorEmail: "operator@example.com",
     farmName: "Farm",
     status: "open",
     ...overrides,
   });
-  const quantityKg = 2;
-  const pricePerKg = batch.pricePerKg;
-  const deliveryCharge = batch.deliveryCharge;
-  const order = await Order.create({
+
+const makeOrder = async (overrides: Record<string, unknown> = {}) => {
+  const batch = await makeBatch();
+  return Order.create({
     batchId: batch._id,
     batchTitle: batch.title,
     cropName: batch.cropName,
@@ -156,16 +150,15 @@ const createFixture = async (overrides: Record<string, unknown> = {}) => {
     farmName: batch.farmName,
     buyerName: "Buyer",
     buyerEmail: "buyer@example.com",
-    quantityKg,
-    pricePerKg,
-    deliveryCharge,
-    totalAmount: quantityKg * pricePerKg + deliveryCharge,
+    quantityKg: 10,
+    pricePerKg: batch.pricePerKg,
+    deliveryCharge: batch.deliveryCharge,
+    totalAmount: 520,
     status: "pending",
     paymentStatus: "unpaid",
     tranId: `KH-${tag()}`,
     ...overrides,
   });
-  return { batch, order, amount: order.totalAmount };
 };
 
 before(async () => {
@@ -178,17 +171,21 @@ before(async () => {
   publicJwk.alg = "EdDSA";
   const jwks: JSONWebKeySet = { keys: [publicJwk] };
   const verifier = createTokenVerifier(
-    {
-      jwksUrl: `${ISSUER}/api/auth/jwks`,
-      issuer: ISSUER,
-      audience: ISSUER,
-      algorithms: ["EdDSA"],
-    },
+    { jwksUrl: `${ISSUER}/api/auth/jwks`, issuer: ISSUER, audience: ISSUER, algorithms: ["EdDSA"] },
     createLocalJWKSet(jwks),
   );
   const auth: AuthMiddlewares = createAuthMiddlewares({
     verifier,
-    findUserByEmail: async (email) => users[email] ?? null,
+    findUserByEmail: async (email) =>
+      users[email]
+        ? {
+            id: users[email].id,
+            name: users[email].name,
+            email,
+            role: users[email].role as "user" | "operator" | "admin",
+            isVerified: users[email].isVerified,
+          }
+        : null,
   });
   signToken = async (email) =>
     new SignJWT({ email, sub: users[email]?.id ?? email })
@@ -199,12 +196,32 @@ before(async () => {
       .setExpirationTime("15m")
       .sign(privateKey);
 
-  const service = createPaymentService({ client: fakeClient });
+  const stripeConfig = {
+    secretKey: "sk_test_fake",
+    webhookSecret: WEBHOOK_SECRET,
+    currency: "bdt",
+    successUrl: "http://localhost:3100/payment/success",
+    cancelUrl: "http://localhost:3100/payment/cancel",
+    frontendUrl: "http://localhost:3100",
+    backendUrl: "http://localhost:5000",
+  };
+  const service = createPaymentService({ gateway: fakeGateway, stripeConfig });
   const controller = createPaymentController(service);
+
   const app: Express = express();
+  app.post("/api/payments/webhook", express.raw({ type: "application/json" }), (req, res) =>
+    controller.webhook(req, res),
+  );
   app.use(express.json());
-  app.use("/api/payments", createPaymentRouter(auth, controller));
+  app.use(
+    "/api/payments",
+    createPaymentRouter(
+      { verifyToken: auth.verifyToken, verifyUser: auth.verifyUser, verifyBuyer: auth.verifyBuyer },
+      controller,
+    ),
+  );
   app.use(errorHandler);
+
   await new Promise<void>((resolve) => {
     server = createServer(app).listen(0, "127.0.0.1", () => resolve());
   });
@@ -212,300 +229,231 @@ before(async () => {
 });
 
 after(async () => {
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-  });
+  await new Promise<void>((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
   await mongoose.disconnect();
   await replSet.stop();
 });
 
-describe("POST /api/payments/initiate", () => {
-  it("requires the owning buyer and returns the gateway URL", async () => {
-    const { order, amount } = await createFixture();
-    const before = sessionCalls;
-    assert.equal(
-      (await call("/api/payments/initiate", { method: "POST", body: { orderId: order._id } }))
-        .status,
-      401,
-    );
-    assert.equal(
-      (
-        await call("/api/payments/initiate", {
-          method: "POST",
-          token: await signToken("operator@example.com"),
-          body: { orderId: order._id },
-        })
-      ).status,
-      403,
-    );
-    assert.equal(
-      (
-        await call("/api/payments/initiate", {
-          method: "POST",
-          token: await signToken("buyer2@example.com"),
-          body: { orderId: order._id },
-        })
-      ).status,
-      403,
-    );
-
-    const response = await call("/api/payments/initiate", {
-      method: "POST",
-      token: await signToken("buyer@example.com"),
-      body: { orderId: order._id },
-    });
-    assert.equal(response.status, 200);
-    const body = response.body as { gatewayPageUrl: string; tranId: string; amount: number };
-    assert.equal(body.tranId, order.tranId);
-    assert.equal(body.amount, amount);
-    assert.ok(body.gatewayPageUrl.includes(order.tranId));
-    assert.equal(sessionCalls, before + 1);
+describe("POST /api/payments/checkout-session", () => {
+  it("requires an authenticated buyer and the owning order", async () => {
+    const order = await makeOrder();
+    assert.equal((await call("/api/payments/checkout-session", { method: "POST", body: { orderId: order._id } })).status, 401);
+    for (const email of ["operator@example.com", "other@example.com"]) {
+      const response = await call("/api/payments/checkout-session", {
+        method: "POST",
+        token: await signToken(email),
+        body: { orderId: order._id },
+      });
+      assert.equal(response.status, 403, `${email}: ${JSON.stringify(response.body)}`);
+    }
   });
 
-  it("refuses sold-out, non-open and already-paid orders", async () => {
-    const soldOut = await createFixture({ availableKg: 0 });
-    assert.equal(
-      (
-        await call("/api/payments/initiate", {
-          method: "POST",
-          token: await signToken("buyer@example.com"),
-          body: { orderId: soldOut.order._id },
-        })
-      ).status,
-      409,
-    );
+  it("creates a session with server-computed amount and metadata", async () => {
+    const order = await makeOrder();
+    const response = await call("/api/payments/checkout-session", {
+      method: "POST",
+      token: await signToken("buyer@example.com"),
+      body: { orderId: order._id.toString() },
+    });
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    const body = response.body as { checkoutUrl: string; amount: number; currency: string; tranId: string };
+    assert.ok(body.checkoutUrl.includes("checkout.stripe.test"));
+    assert.equal(body.amount, 520);
+    assert.equal(body.currency, "bdt");
+    assert.equal(body.tranId, order.tranId);
+    const payment = await Payment.findOne({ tranId: order.tranId });
+    assert.equal(payment?.status, "PENDING");
+    assert.equal(payment?.checkoutSessionId, lastSession.id);
+  });
 
-    const closed = await createFixture({ status: "dispatched" });
-    assert.equal(
-      (
-        await call("/api/payments/initiate", {
-          method: "POST",
-          token: await signToken("buyer@example.com"),
-          body: { orderId: closed.order._id },
-        })
-      ).status,
-      409,
-    );
-
-    const paid = await createFixture();
-    await Order.updateOne({ _id: paid.order._id }, { $set: { paymentStatus: "paid" } });
-    assert.equal(
-      (
-        await call("/api/payments/initiate", {
-          method: "POST",
-          token: await signToken("buyer@example.com"),
-          body: { orderId: paid.order._id },
-        })
-      ).status,
-      409,
-    );
+  it("refuses already paid orders", async () => {
+    const order = await makeOrder({ status: "confirmed", paymentStatus: "paid" });
+    const response = await call("/api/payments/checkout-session", {
+      method: "POST",
+      token: await signToken("buyer@example.com"),
+      body: { orderId: order._id.toString() },
+    });
+    assert.equal(response.status, 409);
   });
 });
 
-describe("success callbacks", () => {
-  it("validates with the gateway, confirms the order and deducts stock atomically", async () => {
-    const { batch, order, amount } = await createFixture();
-    setValidation(order.tranId, amount);
+describe("Stripe webhook", () => {
+  it("rejects an invalid signature", async () => {
+    const order = await makeOrder();
+    lastSession = session({
+      metadata: { orderId: order._id.toString(), buyerId: order.buyerEmail, tranId: order.tranId },
+      client_reference_id: order._id.toString(),
+      amount_total: 52000,
+    }) as unknown as Stripe.Checkout.Session;
+    validSignature = false;
+    const response = await webhook({ id: `evt_${tag()}`, type: "checkout.session.completed", data: { object: lastSession } } as unknown as Stripe.Event);
+    assert.equal(response.status, 400);
+    validSignature = true;
+  });
 
-    const response = await call("/api/payments/success", {
-      method: "POST",
-      body: successBody(order.tranId, amount),
-    });
-    assert.equal(response.status, 200);
-    assert.equal((response.body as { kind: string }).kind, "paid");
+  it("confirms payment, creates one payment record and deducts stock exactly once", async () => {
+    const order = await makeOrder();
+    lastSession = session({
+      metadata: { orderId: order._id.toString(), buyerId: order.buyerEmail, tranId: order.tranId },
+      client_reference_id: order._id.toString(),
+      amount_total: 52000,
+    }) as unknown as Stripe.Checkout.Session;
 
-    const updatedOrder = await Order.findById(order._id);
-    const updatedBatch = await Batch.findById(batch._id);
-    assert.equal(updatedOrder?.status, "confirmed");
-    assert.equal(updatedOrder?.paymentStatus, "paid");
-    assert.equal(updatedBatch?.availableKg, 8);
+    const first = await webhook(lastSession && ({ id: `evt_${tag()}`, type: "checkout.session.completed", data: { object: lastSession } } as Stripe.Event));
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body?.kind, "paid");
 
+    const updated = await Order.findById(order._id);
+    assert.equal(updated?.status, "confirmed");
+    assert.equal(updated?.paymentStatus, "paid");
     const payments = await Payment.find({ tranId: order.tranId });
     assert.equal(payments.length, 1);
     assert.equal(payments[0].status, "VALID");
-    assert.equal(payments[0].valId, validation.valId);
-    assert.equal(payments[0].amount, amount);
-    assert.equal(payments[0].currency, "BDT");
+    assert.equal(payments[0].provider, "stripe");
+    assert.equal(payments[0].amount, 520);
+    assert.equal(payments[0].currency, "bdt");
+    const batch = await Batch.findById(order.batchId);
+    assert.equal(batch?.availableKg, 90, "10 kg deducted once");
+    assert.equal(batch?.reservedKg, 0);
   });
 
-  it("is idempotent for duplicate callbacks", async () => {
-    const { batch, order, amount } = await createFixture();
-    setValidation(order.tranId, amount);
-    const body = successBody(order.tranId, amount);
+  it("is idempotent for duplicate and retried events", async () => {
+    const order = await makeOrder();
+    const event = {
+      id: `evt_${tag()}`,
+      type: "checkout.session.completed",
+      data: {
+        object: session({
+          metadata: { orderId: order._id.toString(), buyerId: order.buyerEmail, tranId: order.tranId },
+          client_reference_id: order._id.toString(),
+          amount_total: 52000,
+        }),
+      },
+    } as Stripe.Event;
+    lastSession = event.data.object as Stripe.Checkout.Session;
 
-    const first = await call("/api/payments/success", { method: "POST", body });
-    const second = await call("/api/payments/success", { method: "POST", body });
-    assert.equal(first.status, 200);
-    assert.equal(second.status, 200);
-    assert.equal((second.body as { kind: string }).kind, "already_processed");
-    assert.equal((await Batch.findById(batch._id))?.availableKg, 8);
+    const first = await webhook(event);
+    const replay = await webhook(event);
+    assert.equal(first.body?.kind, "paid");
+    assert.equal(replay.body?.kind, "already_processed");
     assert.equal((await Payment.find({ tranId: order.tranId })).length, 1);
+    assert.equal((await Batch.findById(order.batchId))?.availableKg, 90);
+    assert.equal(await StripeEvent.countDocuments({ eventId: event.id }), 1);
   });
 
-  it("handles concurrent success callbacks with one deduction", async () => {
-    const { batch, order, amount } = await createFixture();
-    setValidation(order.tranId, amount);
-    const body = successBody(order.tranId, amount);
-
-    const results = await Promise.all([
-      call("/api/payments/success", { method: "POST", body }),
-      call("/api/payments/success", { method: "POST", body }),
-    ]);
-    assert.ok(results.every((result) => result.status === 200));
-    assert.equal((await Batch.findById(batch._id))?.availableKg, 8);
-    assert.equal((await Payment.find({ tranId: order.tranId })).length, 1);
-    assert.equal((await Order.findById(order._id))?.paymentStatus, "paid");
+  it("rejects amount and currency mismatches", async () => {
+    for (const override of [{ amount_total: 1 }, { currency: "usd" }]) {
+      const order = await makeOrder();
+      lastSession = session({
+        metadata: { orderId: order._id.toString(), buyerId: order.buyerEmail, tranId: order.tranId },
+        client_reference_id: order._id.toString(),
+        amount_total: 52000,
+        ...override,
+      }) as unknown as Stripe.Checkout.Session;
+      const response = await webhook({ id: `evt_${tag()}`, type: "checkout.session.completed", data: { object: lastSession } } as unknown as Stripe.Event);
+      assert.equal(response.status, 400, JSON.stringify(response.body));
+      assert.equal((await Order.findById(order._id))?.paymentStatus, "unpaid");
+      assert.equal((await Batch.findById(order.batchId))?.availableKg, 100);
+    }
   });
 
-  it("rejects invalid amount, currency and gateway status", async () => {
-    const amountFixture = await createFixture();
-    setValidation(amountFixture.order.tranId, amountFixture.amount + 1);
-    const badAmount = await call("/api/payments/success", {
-      method: "POST",
-      body: successBody(amountFixture.order.tranId, amountFixture.amount),
-    });
-    assert.equal(badAmount.status, 409);
-    assert.equal((await Order.findById(amountFixture.order._id))?.paymentStatus, "unpaid");
-    assert.equal((await Payment.find({ tranId: amountFixture.order.tranId })).length, 0);
-
-    const currencyFixture = await createFixture();
-    setValidation(currencyFixture.order.tranId, currencyFixture.amount, { currency: "USD" });
-    assert.equal(
-      (
-        await call("/api/payments/success", {
-          method: "POST",
-          body: successBody(currencyFixture.order.tranId, currencyFixture.amount),
-        })
-      ).status,
-      409,
-    );
-
-    const statusFixture = await createFixture();
-    setValidation(statusFixture.order.tranId, statusFixture.amount, {
-      status: "INVALID_TRANSACTION",
-    });
-    assert.equal(
-      (
-        await call("/api/payments/success", {
-          method: "POST",
-          body: successBody(statusFixture.order.tranId, statusFixture.amount),
-        })
-      ).status,
-      502,
-    );
-  });
-
-  it("requires val_id", async () => {
-    const response = await call("/api/payments/success", {
-      method: "POST",
-      body: { tran_id: "KH-anything" },
-    });
-    assert.equal(response.status, 422);
-  });
-
-  it("keeps a VALID payment and reports refund_pending when stock is gone", async () => {
-    const first = await createFixture({ availableKg: 1, quantityKg: 1 });
-    const second = await createFixture({ availableKg: 1, quantityKg: 1 });
-    // Both fixtures independently have 1 kg; simulate a shared batch race by
-    // pointing the second order at the first batch with no stock left.
-    await Order.updateOne(
-      { _id: second.order._id },
-      { $set: { batchId: first.batch._id, pricePerKg: 50, deliveryCharge: 20, totalAmount: 70 } },
-    );
-
-    setValidation(first.order.tranId, first.order.totalAmount);
-    const firstResult = await call("/api/payments/success", {
-      method: "POST",
-      body: successBody(first.order.tranId, first.order.totalAmount),
-    });
-    assert.equal((firstResult.body as { kind: string }).kind, "paid");
-
-    setValidation(second.order.tranId, 70);
-    const secondResult = await call("/api/payments/success", {
-      method: "POST",
-      body: successBody(second.order.tranId, 70),
-    });
-    assert.equal(secondResult.status, 200);
-    assert.equal((secondResult.body as { kind: string }).kind, "refund_pending");
-    assert.match(String(secondResult.body?.message), /refund pending/i);
-    assert.match(String(secondResult.body?.message), /manual refund/i);
-
-    const refundedOrder = await Order.findById(second.order._id);
-    assert.equal(refundedOrder?.status, "cancelled");
-    assert.equal(refundedOrder?.paymentStatus, "refund_pending");
-    const payment = await Payment.findOne({ tranId: second.order.tranId });
-    assert.equal(payment?.status, "VALID");
-    assert.equal((await Batch.findById(first.batch._id))?.availableKg, 0);
-  });
-});
-
-describe("failure and cancellation callbacks", () => {
-  it("records FAILED and marks the order failed", async () => {
-    const { batch, order } = await createFixture();
-    const response = await call("/api/payments/fail", {
-      method: "POST",
-      body: { tran_id: order.tranId, status: "FAILED" },
-    });
-    assert.equal(response.status, 200);
-    assert.equal((response.body as { kind: string }).kind, "failed");
-    assert.equal((await Order.findById(order._id))?.status, "failed");
-    assert.equal((await Batch.findById(batch._id))?.availableKg, 10);
+  it("handles a failed PaymentIntent without deducting stock", async () => {
+    const order = await makeOrder();
+    const response = await webhook({
+      id: `evt_${tag()}`,
+      type: "payment_intent.payment_failed",
+      data: {
+        object: {
+          id: `pi_${tag()}`,
+          metadata: { orderId: order._id.toString(), buyerId: order.buyerEmail, tranId: order.tranId },
+          last_payment_error: { message: "Card declined" },
+        },
+      },
+    } as unknown as Stripe.Event);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.equal(response.body?.kind, "failed");
+    assert.equal((await Order.findById(order._id))?.status, "pending");
+    assert.equal((await Order.findById(order._id))?.paymentStatus, "unpaid");
     assert.equal((await Payment.findOne({ tranId: order.tranId }))?.status, "FAILED");
-
-    const duplicate = await call("/api/payments/fail", {
-      method: "POST",
-      body: { tran_id: order.tranId },
-    });
-    assert.equal((duplicate.body as { kind: string }).kind, "already_processed");
-    assert.equal((await Payment.find({ tranId: order.tranId })).length, 1);
+    assert.equal((await Batch.findById(order.batchId))?.availableKg, 100);
   });
 
-  it("records CANCELLED and marks the order failed", async () => {
-    const { order } = await createFixture();
-    const response = await call("/api/payments/cancel", {
-      method: "POST",
-      body: { tran_id: order.tranId, status: "CANCELLED" },
-    });
-    assert.equal(response.status, 200);
-    assert.equal((response.body as { kind: string }).kind, "cancelled");
-    assert.equal((await Order.findById(order._id))?.status, "failed");
-    assert.equal((await Payment.findOne({ tranId: order.tranId }))?.status, "CANCELLED");
+  it("handles an expired Checkout Session without deducting stock", async () => {
+    const order = await makeOrder();
+    const response = await webhook({
+      id: `evt_${tag()}`,
+      type: "checkout.session.expired",
+      data: {
+        object: session({
+          payment_status: "unpaid",
+          metadata: { orderId: order._id.toString(), buyerId: order.buyerEmail, tranId: order.tranId },
+          client_reference_id: order._id.toString(),
+        }),
+      },
+    } as unknown as Stripe.Event);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.equal(response.body?.kind, "expired");
+    assert.equal((await Order.findById(order._id))?.status, "cancelled");
+    assert.equal((await Payment.findOne({ tranId: order.tranId }))?.status, "EXPIRED");
+    assert.equal((await Batch.findById(order.batchId))?.availableKg, 100);
   });
 
-  it("a late failure callback cannot flip a paid order", async () => {
-    const { order, amount } = await createFixture();
-    setValidation(order.tranId, amount);
-    await call("/api/payments/success", {
+  it("ignores out-of-order success after expiry", async () => {
+    const order = await makeOrder({ status: "cancelled" });
+    lastSession = session({
+      metadata: { orderId: order._id.toString(), buyerId: order.buyerEmail, tranId: order.tranId },
+      client_reference_id: order._id.toString(),
+      amount_total: 52000,
+    }) as unknown as Stripe.Checkout.Session;
+    const response = await webhook({ id: `evt_${tag()}`, type: "checkout.session.completed", data: { object: lastSession } } as unknown as Stripe.Event);
+    assert.equal(response.status, 409);
+    assert.equal((await Order.findById(order._id))?.paymentStatus, "unpaid");
+  });
+
+  it("allows a safe payment retry after failure", async () => {
+    const order = await makeOrder();
+    await webhook({
+      id: `evt_${tag()}`,
+      type: "payment_intent.payment_failed",
+      data: {
+        object: {
+          id: `pi_${tag()}`,
+          metadata: { orderId: order._id.toString(), buyerId: order.buyerEmail, tranId: order.tranId },
+          last_payment_error: { message: "Card declined" },
+        },
+      },
+    } as unknown as Stripe.Event);
+    const retry = await call("/api/payments/checkout-session", {
       method: "POST",
-      body: successBody(order.tranId, amount),
+      token: await signToken("buyer@example.com"),
+      body: { orderId: order._id.toString() },
     });
-    const late = await call("/api/payments/fail", {
-      method: "POST",
-      body: { tran_id: order.tranId },
-    });
-    assert.equal((late.body as { kind: string }).kind, "already_processed");
-    assert.equal((await Order.findById(order._id))?.paymentStatus, "paid");
-    assert.equal((await Payment.findOne({ tranId: order.tranId }))?.status, "VALID");
+    assert.equal(retry.status, 200, JSON.stringify(retry.body));
   });
 });
 
-describe("payment record immutability", () => {
-  it("does not expose PATCH or DELETE for payment records", async () => {
-    const { order } = await createFixture();
-    const token = await signToken("admin@example.com");
+describe("GET /api/payments/verify/:orderId", () => {
+  it("returns database state only to the owning buyer", async () => {
+    const order = await makeOrder();
+    assert.equal((await call(`/api/payments/verify/${order._id}`)).status, 401);
     assert.equal(
-      (
-        await call(`/api/payments/${order._id}`, {
-          method: "PATCH",
-          token,
-          body: { status: "VALID" },
-        })
-      ).status,
+      (await call(`/api/payments/verify/${order._id}`, { token: await signToken("other@example.com") })).status,
       404,
     );
-    assert.equal(
-      (await call(`/api/payments/${order._id}`, { method: "DELETE", token })).status,
-      404,
-    );
+    const response = await call(`/api/payments/verify/${order._id}`, {
+      token: await signToken("buyer@example.com"),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.body?.paymentStatus, "unpaid");
+    assert.equal(response.body?.status, "pending");
+  });
+
+  it("rejects an invalid order id", async () => {
+    const response = await call("/api/payments/verify/not-an-id", {
+      token: await signToken("buyer@example.com"),
+    });
+    assert.equal(response.status, 400);
   });
 });

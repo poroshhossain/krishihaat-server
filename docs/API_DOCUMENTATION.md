@@ -47,11 +47,9 @@
 | PATCH  | `/api/orders/:id/status`           | yes                | operator / admin                                  | Status transition (A5)                        |
 | GET    | `/api/operator/batches/:id/orders` | yes                | verified operator (owner)                         | Batch orders (paginated)                      |
 | GET    | `/api/payments/my`                 | yes                | user                                              | Buyer's own payments (paginated)              |
-| POST   | `/api/payments/initiate`           | yes                | order owner                                       | Create SSLCommerz session, return gateway URL |
-| POST   | `/api/payments/success`            | public (validated) | —                                                 | Browser success callback                      |
-| POST   | `/api/payments/fail`               | public (validated) | —                                                 | Browser fail callback                         |
-| POST   | `/api/payments/cancel`             | public (validated) | —                                                 | Browser cancel callback                       |
-| POST   | `/api/payments/ipn`                | public (validated) | —                                                 | Server-to-server notification                 |
+| POST   | `/api/payments/checkout-session`   | yes                | order owner (buyer)                               | Create Stripe Checkout Session, return URL    |
+| POST   | `/api/payments/webhook`            | public (signed)    | —                                                 | Stripe webhook (raw body, verified)            |
+| GET    | `/api/payments/verify/:orderId`    | yes                | order owner (buyer)                               | Database-backed payment/order status           |
 | GET    | `/api/payments`                    | yes                | admin (or owner via filter)                       | Payment history                               |
 | GET    | `/api/payments/:id`                | yes                | admin / payer                                     | Payment detail                                |
 | GET    | `/api/payments/order/:orderId`     | yes                | admin / payer                                     | Payments for an order                         |
@@ -100,7 +98,7 @@ Payment integration helpers: `orderService.findByTranId()` and `paymentService.f
 
 ### 3.5 Payments (`src/modules/payment`) — implemented
 
-- `POST /api/payments/initiate` — buyer only; body `{ orderId }`. Verifies ownership, pending/unpaid state, open batch, stock, and recomputes total from batch prices. Calls SSLCommerz **Create Session** and returns `{ gatewayPageUrl, sessionKey, tranId, amount }`. The client redirects to `gatewayPageUrl`.
+- `POST /api/payments/checkout-session` — buyer only; body `{ orderId }`. Verifies ownership, pending/unpaid state, open batch, stock, and recomputes total from batch prices. Creates a Stripe Checkout Session and returns `{ checkoutUrl, sessionId, orderId, tranId, amount, currency }`. The client redirects to `checkoutUrl`.
 - `POST /api/payments/success`, `/ipn` — public callbacks. Server calls the Validation API; only `VALID`/`VALIDATED` with matching `tran_id`, amount and BDT currency is accepted. Idempotent MongoDB transaction: `VALID` payment + confirmed/paid order + atomic `$inc` stock deduction. On stock shortage the `VALID` payment is kept and the order becomes `cancelled` / `refund_pending` with a clear manual-refund message.
 - `POST /api/payments/fail`, `/cancel` — public callbacks writing `FAILED`/`CANCELLED` payment records and marking the order `failed`; no stock change.
 - `GET /api/payments/my` — buyer only; paginated own history `{ payments, total, page, totalPages }`.
