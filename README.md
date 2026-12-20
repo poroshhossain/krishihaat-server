@@ -92,13 +92,35 @@ All protected endpoints require `Authorization: Bearer <Better Auth JWT>`. Error
 | POST / GET                  | `/api/orders`, `/api/orders/my`, `/api/orders/:id`              | Buyer-owned, operator batch-scoped, admin all   |
 | PATCH                       | `/api/orders/:id/status`                                        | Operator / admin                                |
 | POST                        | `/api/payments/checkout-session`                                        | Buyer                                           |
-| POST                        | `/api/payments/success`, `/fail`, `/cancel`, `/ipn`             | Public gateway callbacks (server-validated)     |
+| POST                        | `/api/payments/webhook`                                         | Public Stripe webhook (signature verified)      |
+| GET                         | `/api/payments/verify/:orderId`                                 | Owning buyer, database-backed status            |
 | GET                         | `/api/payments`, `/api/payments/my`, `/api/payments/:id`        | Authenticated, role-scoped                      |
 | POST                        | `/api/ai/harvest-assistant`                                     | Buyer                                           |
 | GET / PATCH                 | `/api/admin/users`, `/api/admin/users/:id/verify`               | Admin                                           |
 | GET                         | `/api/admin/batches`, `/api/admin/payments`, `/api/admin/stats` | Admin                                           |
 
 Detailed contracts: `docs/API_DOCUMENTATION.md`, `docs/AUTHENTICATION_FLOW.md`, `docs/PAYMENT_FLOW.md`, `docs/AI_ASSISTANT_API.md`.
+
+## KrishiHaat Harvest Assistant
+
+The Harvest Assistant is a Gemini-powered, grounded recommender available at `/ai-assistant` in the client. It understands a buyer's crop preference, quantity and district, then searches **real open batches in MongoDB** and asks Gemini to rank and explain only those records. It never invents batches, prices, availability, farms or delivery promises, and clearly reports when nothing matches.
+
+Configuration (server-only):
+
+```env
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-4-hydrogen
+AI_RATE_LIMIT_MAX=10
+AI_RATE_LIMIT_WINDOW_MS=3600000
+```
+
+1. Create an API key in Google AI Studio and put it **only** in `krishihaat-server/.env` — never in the client.
+2. Choose a model available to that key via `GEMINI_MODEL`.
+3. Tune the per-user fixed-window limit with `AI_RATE_LIMIT_MAX` / `AI_RATE_LIMIT_WINDOW_MS`.
+4. Test with real API data: start the server, sign in as a buyer, open `/ai-assistant`, and ask "I need 10 kg mangoes delivered in Dhaka." The answer must reference actual open batches with real prices and quantities.
+5. Automated tests inject a fake Gemini client and real in-memory batches; no live quota or credentials are needed: `npx tsx --test src/modules/ai/ai.routes.test.ts`.
+
+Quota exhaustion returns a friendly 503; invalid messages return 422; unauthenticated or non-buyer calls return 401/403.
 
 ## Seed instructions
 
