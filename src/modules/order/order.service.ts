@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { BadRequestError } from "../../errors/AppError.js";
 import { isObjectId } from "../../utils/objectId.js";
 import { pageResponse, paginate, type PaginationQuery } from "../../utils/pagination.js";
+import type { ListMyOrdersQuery } from "./order.validation.js";
 import { Order, type OrderDoc } from "./order.model.js";
 
 interface Buyer {
@@ -37,10 +38,11 @@ export const orderService = {
     return Order.find({ buyerEmail }).populate("batchId").exec();
   },
 
-  /** Buyer's own order history, paginated entirely on the server. */
-  async findPageByBuyer(buyerEmail: string, query: PaginationQuery) {
+  /** Buyer's own order history, paginated and filtered entirely on the server. */
+  async findPageByBuyer(buyerEmail: string, query: PaginationQuery | ListMyOrdersQuery) {
     const { skip, limit, page } = paginate(query);
-    const filter = { buyerEmail };
+    const filter: Record<string, unknown> = { buyerEmail };
+    if ("status" in query && query.status) filter.status = query.status;
     const [orders, total] = await Promise.all([
       Order.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).populate("batchId").exec(),
       Order.countDocuments(filter).exec(),

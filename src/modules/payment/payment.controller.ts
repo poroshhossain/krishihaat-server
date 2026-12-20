@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
-import { paginationSchema, type PaginationQuery } from "../../utils/pagination.js";
 import { NotFoundError } from "../../errors/AppError.js";
 import { paymentService, type CallbackPayload, type PaymentService } from "./payment.service.js";
+import { listMyPaymentsQuerySchema, type ListMyPaymentsQuery } from "./payment.validation.js";
 
 const scopeFor = (req: Request, service: PaymentService) => {
   const email = req.auth?.email ?? "";
@@ -35,7 +35,8 @@ export const createPaymentController = (service: PaymentService) => ({
 
   async findMine(req: Request, res: Response): Promise<Response> {
     if (!req.auth) throw new NotFoundError("Authentication required");
-    const query = (res.locals.validatedQuery ?? paginationSchema.parse({})) as PaginationQuery;
+    const query = (res.locals.validatedQuery ??
+      listMyPaymentsQuerySchema.parse({})) as ListMyPaymentsQuery;
     return res.json(await service.findPageByBuyer(req.auth.email, query));
   },
 

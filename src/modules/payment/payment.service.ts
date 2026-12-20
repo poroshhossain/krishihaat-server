@@ -13,6 +13,7 @@ import { Batch } from "../batch/batch.model.js";
 import { Order } from "../order/order.model.js";
 import { Payment, type PaymentDoc } from "./payment.model.js";
 import { createSslCommerzClient, type SslCommerzClient } from "./sslcommerz.client.js";
+import type { ListMyPaymentsQuery } from "./payment.validation.js";
 
 export interface CallbackPayload {
   val_id?: string;
@@ -334,9 +335,13 @@ export const createPaymentService = (options: { client?: SslCommerzClient } = {}
       return Payment.findOne({ orderId }).exec();
     },
 
-    async findPageByBuyer(buyerEmail: string, query: PaginationQuery) {
+    async findPageByBuyer(
+      buyerEmail: string,
+      query: PaginationQuery | ListMyPaymentsQuery,
+    ) {
       const { skip, limit, page } = paginate(query);
-      const filter = { buyerEmail };
+      const filter: Record<string, unknown> = { buyerEmail };
+      if ("status" in query && query.status) filter.status = query.status;
       const [payments, total] = await Promise.all([
         Payment.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).exec(),
         Payment.countDocuments(filter).exec(),

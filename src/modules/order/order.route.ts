@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { validate } from "../../middlewares/validate.js";
+import { listMyOrdersQuerySchema } from "./order.validation.js";
 import {
   type AuthMiddlewares,
   verifyBuyer,
@@ -7,7 +8,6 @@ import {
   verifyToken,
   verifyUser,
 } from "../auth/auth.middleware.js";
-import { paginationSchema } from "../../utils/pagination.js";
 import { orderController } from "./order.controller.js";
 import { requireOrderOwnership } from "./order.ownership.js";
 import { createOrderSchema, updateOrderStatusSchema } from "./order.validation.js";
@@ -25,7 +25,7 @@ export const createOrderRouter = (auth: OrderAuth): Router => {
   router.get(
     "/my",
     auth.verifyBuyer,
-    validate({ query: paginationSchema }),
+    validate({ query: listMyOrdersQuerySchema }),
     orderController.findMine,
   );
   router.post("/", auth.verifyBuyer, validate({ body: createOrderSchema }), orderController.create);

@@ -7,6 +7,7 @@ import { updateProfileSchema } from "./user.validation.js";
 const router = Router();
 
 router.get("/me", verifyToken, verifyUser, userController.getMe);
+router.get("/stats", verifyToken, verifyUser, userController.stats);
 router.patch(
   "/me",
   verifyToken,

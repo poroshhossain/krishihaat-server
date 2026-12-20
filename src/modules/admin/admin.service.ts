@@ -1,4 +1,5 @@
 import { BadRequestError, ConflictError, NotFoundError } from "../../errors/AppError.js";
+import { pageResponse } from "../../utils/pagination.js";
 import { isObjectId } from "../../utils/objectId.js";
 import { Batch } from "../batch/batch.model.js";
 import { Payment } from "../payment/payment.model.js";
@@ -16,7 +17,20 @@ export const adminService = {
     const query: Record<string, unknown> = {};
     if (filters.role) query.role = filters.role;
     if (filters.isVerified !== undefined) query.isVerified = filters.isVerified;
+    if (filters.search) {
+      const escaped = filters.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const pattern = new RegExp(escaped, "i");
+      query.$or = [{ name: pattern }, { email: pattern }, { district: pattern }];
+    }
     return User.find(query).select(SAFE_USER_FIELDS).sort({ createdAt: -1 }).lean().exec();
+  },
+
+  async listUsersPage(filters: ListUsersQuery) {
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 9;
+    const all = (await this.listUsers(filters)) as unknown as Array<Record<string, unknown>>;
+    const start = (page - 1) * limit;
+    return pageResponse("users", all.slice(start, start + limit), all.length, page, limit);
   },
 
   async setOperatorVerification(id: string, isVerified: boolean) {
@@ -76,6 +90,19 @@ export const adminService = {
     ]);
   },
 
+  async listBatchesPage(filters: ListBatchesQuery) {
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 9;
+    const match: Record<string, unknown> = {};
+    if (filters.status) match.status = filters.status;
+    const [rows, total] = await Promise.all([
+      this.listBatches(filters),
+      Batch.countDocuments(match).exec(),
+    ]);
+    const start = (page - 1) * limit;
+    return pageResponse("batches", rows.slice(start, start + limit), total, page, limit);
+  },
+
   /** All payment records with the fields an admin needs to audit them. */
   listPayments(filters: ListPaymentsQuery) {
     const match: Record<string, unknown> = {};
@@ -101,12 +128,25 @@ export const adminService = {
     ]);
   },
 
+  async listPaymentsPage(filters: ListPaymentsQuery) {
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 9;
+    const match: Record<string, unknown> = {};
+    if (filters.status) match.status = filters.status;
+    const [rows, total] = await Promise.all([
+      this.listPayments(filters),
+      Payment.countDocuments(match).exec(),
+    ]);
+    const start = (page - 1) * limit;
+    return pageResponse("payments", rows.slice(start, start + limit), total, page, limit);
+  },
+
   async stats() {
     const sixMonthsAgo = new Date();
     sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
     sixMonthsAgo.setHours(0, 0, 0, 0);
 
-    const [userRows, batchRows, revenueRows, chartRows] = await Promise.all([
+    const [userRows, batchRows, revenueRows, chartRows, categoryRows] = await Promise.all([
       User.aggregate([
         {
           $group: {
@@ -144,6 +184,24 @@ export const adminService = {
         },
         { $sort: { _id: 1 } },
       ]),
+      Payment.aggregate([
+        { $match: { status: "VALID" } },
+        {
+          $lookup: {
+            from: "batches",
+            localField: "batchId",
+            foreignField: "_id",
+            as: "batchDoc",
+          },
+        },
+        {
+          $group: {
+            _id: { $ifNull: [{ $arrayElemAt: ["$batchDoc.category", 0] }, "Other"] },
+            revenue: { $sum: "$amount" },
+          },
+        },
+        { $sort: { revenue: -1 } },
+      ]),
     ]);
 
     const users = first(userRows as Array<Record<string, unknown>>);
@@ -157,6 +215,10 @@ export const adminService = {
       totalBatches: Number(batches.totalBatches ?? 0),
       totalValidRevenue: Number(revenue.totalValidRevenue ?? 0),
       chart: (chartRows as Array<{ _id: string; revenue: number }>).map((row) => ({
+        label: row._id,
+        revenue: row.revenue,
+      })),
+      revenueByCategory: (categoryRows as Array<{ _id: string; revenue: number }>).map((row) => ({
         label: row._id,
         revenue: row.revenue,
       })),

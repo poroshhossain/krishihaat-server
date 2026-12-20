@@ -2,12 +2,16 @@ import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import { ConflictError, ForbiddenError, NotFoundError } from "../../errors/AppError.js";
 import { paginationSchema, type PaginationQuery } from "../../utils/pagination.js";
+import { listMyOrdersQuerySchema, type ListMyOrdersQuery } from "./order.validation.js";
 import { Batch } from "../batch/batch.model.js";
 import { validateOrderRequest } from "./order.rules.js";
 import { orderService } from "./order.service.js";
 
 const pageQuery = (res: Response): PaginationQuery =>
   (res.locals.validatedQuery ?? paginationSchema.parse({})) as PaginationQuery;
+
+const myOrdersQuery = (res: Response): ListMyOrdersQuery =>
+  (res.locals.validatedQuery ?? listMyOrdersQuerySchema.parse({})) as ListMyOrdersQuery;
 
 const scopeFor = (req: Request) => {
   const email = req.auth?.email ?? "";
@@ -82,7 +86,7 @@ export const orderController = {
 
   async findMine(req: Request, res: Response): Promise<Response> {
     if (!req.auth) throw new ForbiddenError("Authentication required");
-    return res.json(await orderService.findPageByBuyer(req.auth.email, pageQuery(res)));
+    return res.json(await orderService.findPageByBuyer(req.auth.email, myOrdersQuery(res)));
   },
 
   async findBatchOrders(req: Request, res: Response): Promise<Response> {

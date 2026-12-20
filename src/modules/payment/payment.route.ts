@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validate } from "../../middlewares/validate.js";
-import { paginationSchema } from "../../utils/pagination.js";
+import { listMyPaymentsQuerySchema } from "./payment.validation.js";
 import {
   type AuthMiddlewares,
   verifyBuyer,
@@ -42,7 +42,7 @@ export const createPaymentRouter = (
     "/my",
     ...authenticated,
     auth.verifyBuyer,
-    validate({ query: paginationSchema }),
+    validate({ query: listMyPaymentsQuerySchema }),
     controller.findMine,
   );
   router.get("/", ...authenticated, controller.findAll);

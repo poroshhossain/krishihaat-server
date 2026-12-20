@@ -18,6 +18,13 @@ export const createOperatorRouter = (auth: OperatorAuth): Router => {
   const guards = [auth.verifyToken, auth.verifyUser, auth.verifyOperator] as const;
 
   router.get("/stats", ...guards, batchController.operatorStats);
+  router.get("/dashboard", ...guards, batchController.dashboardStats);
+  router.get(
+    "/batches/:id/summary",
+    ...guards,
+    requireBatchOwnership,
+    batchController.batchSummary,
+  );
   router.get(
     "/batches/:id/orders",
     ...guards,

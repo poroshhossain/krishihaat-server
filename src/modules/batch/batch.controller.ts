@@ -4,6 +4,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from "../../errors/AppEr
 import { isObjectId } from "../../utils/objectId.js";
 import { Crop } from "../crop/crop.model.js";
 import { batchService } from "./batch.service.js";
+import { batchDashboardSummary, operatorDashboardStats } from "./operator.dashboard.js";
 import { listBatchesQuerySchema, type ListBatchesQuery } from "./batch.validation.js";
 
 /** Ownership is taken from req.auth only — never from the request body. */
@@ -80,6 +81,18 @@ export const batchController = {
   async findOrders(req: Request, res: Response): Promise<Response> {
     if (!req.auth) throw new ForbiddenError("Operator or admin access required");
     return res.json(await batchService.findOrdersForBatch(String(req.params.id)));
+  },
+
+  async dashboardStats(req: Request, res: Response): Promise<Response> {
+    if (!req.auth) throw new ForbiddenError("Operator access required");
+    return res.json(await operatorDashboardStats(req.auth.email));
+  },
+
+  async batchSummary(req: Request, res: Response): Promise<Response> {
+    if (!req.auth) throw new ForbiddenError("Operator access required");
+    return res.json(
+      await batchDashboardSummary(String(req.params.id), req.auth.email),
+    );
   },
 
   async operatorStats(req: Request, res: Response): Promise<Response> {

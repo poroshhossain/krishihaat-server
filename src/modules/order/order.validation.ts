@@ -16,3 +16,14 @@ export const createOrderSchema = z
   .strict();
 
 export const updateOrderStatusSchema = z.object({ status: z.enum(ORDER_STATUSES) }).strict();
+
+/** Buyer order history: server-side pagination plus an optional status filter. */
+export const listMyOrdersQuerySchema = z
+  .object({
+    page: z.coerce.number().int().positive().default(1),
+    limit: z.coerce.number().int().positive().max(50).default(9),
+    status: z.enum(ORDER_STATUSES).optional(),
+  })
+  .strict();
+
+export type ListMyOrdersQuery = z.infer<typeof listMyOrdersQuerySchema>;
