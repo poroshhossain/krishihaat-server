@@ -50,7 +50,7 @@ describe("idempotent seed", () => {
     const admin = await User.findOne({ email: "admin-seed@krishihaat.test" });
     assert.equal(admin?.role, "admin");
     const account = await mongoose.connection.collection("account").findOne({
-      userId: admin?._id.toString(),
+      userId: admin?._id,
       providerId: "credential",
     });
     assert.ok(account);

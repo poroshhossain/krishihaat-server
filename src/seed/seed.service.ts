@@ -287,7 +287,8 @@ export const runSeed = async (): Promise<Record<string, number>> => {
     { userId: adminId },
     {
       $setOnInsert: {
-        userId: adminId,
+        // BetterAuth stores account.userId as an ObjectId, matching user._id.
+        userId: new mongoose.Types.ObjectId(adminId),
         providerId: "credential",
         accountId: adminId,
         password: passwordHash,
