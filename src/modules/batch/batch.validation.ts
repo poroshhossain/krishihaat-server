@@ -28,7 +28,7 @@ export const updateBatchSchema = createBatchSchema.partial().omit({ cropId: true
 
 export const updateBatchStatusSchema = z.object({ status: z.enum(BATCH_STATUSES) }).strict();
 
-export const BATCH_SORTS = ["price-asc", "price-desc", "harvest-asc"] as const;
+export const BATCH_SORTS = ["price-asc", "price-desc", "harvest-asc", "latest"] as const;
 
 /** Challenge 1/3: only these query params are accepted on the public list. */
 export const listBatchesQuerySchema = z
@@ -37,6 +37,10 @@ export const listBatchesQuerySchema = z
     category: z.enum(CROP_CATEGORIES).optional(),
     district: z.enum(BD_DISTRICTS).optional(),
     sort: z.enum(BATCH_SORTS).default("harvest-asc"),
+  inStock: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
     page: z.coerce.number().int().positive().default(1),
     limit: z.coerce.number().int().positive().max(50).default(9),
   })

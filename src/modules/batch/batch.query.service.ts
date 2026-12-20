@@ -24,6 +24,7 @@ const SORT_MAP: Record<ListBatchesQuery["sort"], QuerySort> = {
   "price-asc": { pricePerKg: 1 },
   "price-desc": { pricePerKg: -1 },
   "harvest-asc": { harvestDate: 1 },
+  latest: { createdAt: -1 },
 };
 
 /**
@@ -40,6 +41,7 @@ export const buildBatchQuery = (input: ListBatchesQuery): BuiltQuery => {
   }
   if (input.category) filter.category = input.category;
   if (input.district) filter.district = input.district;
+  if (input.inStock === true) filter.availableKg = { $gt: 0 };
 
   const sort: QuerySort = {
     ...SORT_MAP[input.sort],

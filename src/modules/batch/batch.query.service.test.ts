@@ -36,10 +36,16 @@ describe("buildBatchQuery", () => {
       ["price-asc", { pricePerKg: 1, _id: 1 }],
       ["price-desc", { pricePerKg: -1, _id: 1 }],
       ["harvest-asc", { harvestDate: 1, _id: 1 }],
+      ["latest", { createdAt: -1, _id: 1 }],
     ] as const) {
       const built = buildBatchQuery(listBatchesQuerySchema.parse({ sort }));
       assert.deepEqual(built.sort, expected);
     }
+  });
+
+  it("filters out sold-out batches when inStock is requested", () => {
+    const built = buildBatchQuery(listBatchesQuerySchema.parse({ inStock: "true" }));
+    assert.deepEqual(built.filter.availableKg, { $gt: 0 });
   });
 
   it("computes skip from page and limit", () => {
