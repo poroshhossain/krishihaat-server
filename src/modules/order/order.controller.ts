@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { ConflictError, ForbiddenError, NotFoundError } from "../../errors/AppError.js";
 import { paginationSchema, type PaginationQuery } from "../../utils/pagination.js";
 import { Batch } from "../batch/batch.model.js";
+import { validateOrderRequest } from "./order.rules.js";
 import { orderService } from "./order.service.js";
 
 const pageQuery = (res: Response): PaginationQuery =>
@@ -29,20 +30,29 @@ export const orderController = {
     const { batchId, quantityKg } = req.body;
     const batch = await Batch.findById(batchId).exec();
     if (!batch) throw new NotFoundError("Batch not found");
-    if (batch.status !== "open") {
-      throw new ConflictError("Batch is not open for orders");
-    }
-    if (batch.harvestDate.getTime() <= Date.now()) {
-      throw new ConflictError("Harvest date has passed");
-    }
-    if (batch.availableKg <= 0) {
-      throw new ConflictError("Batch is sold out");
-    }
-    if (quantityKg < batch.minOrderKg) {
-      throw new ConflictError(`Minimum order is ${batch.minOrderKg} kg`);
-    }
-    if (quantityKg > batch.availableKg) {
-      throw new ConflictError(`Only ${batch.availableKg} kg are available`);
+
+    const validation = validateOrderRequest(batch, quantityKg);
+    if (!validation.ok) throw new ConflictError(validation.message);
+
+    // Atomic reservation: concurrent orders can never oversell the same stock.
+    // reservedKg holds pending kg; availableKg is reduced only on payment success.
+    const reserved = await Batch.findOneAndUpdate(
+      {
+        _id: batch._id,
+        status: "open",
+        harvestDate: { $gt: new Date() },
+        $expr: {
+          $gte: [
+            { $subtract: ["$availableKg", { $ifNull: ["$reservedKg", 0] }] },
+            quantityKg,
+          ],
+        },
+      },
+      { $inc: { reservedKg: quantityKg } },
+      { runValidators: true, returnDocument: "after" },
+    ).exec();
+    if (!reserved) {
+      throw new ConflictError("Stock changed while placing your order. Please try again.");
     }
 
     // Every money/identity field below is server-controlled; the client may
@@ -59,6 +69,7 @@ export const orderController = {
         quantityKg,
         pricePerKg: batch.pricePerKg,
         deliveryCharge: batch.deliveryCharge,
+        totalAmount: validation.total,
         buyerPhone: req.body.buyerPhone,
         deliveryAddress: req.body.deliveryAddress,
         deliveryDistrict: req.body.deliveryDistrict,

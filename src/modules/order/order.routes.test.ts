@@ -248,6 +248,7 @@ describe("POST /api/orders — buyer-only creation", () => {
 
     const unchanged = await Batch.findById(batch._id);
     assert.equal(unchanged?.availableKg, 100);
+    assert.equal(unchanged?.reservedKg, 10, "pending order must reserve stock atomically");
   });
 
   it("generates a distinct tranId per order", async () => {
@@ -261,6 +262,18 @@ describe("POST /api/orders — buyer-only creation", () => {
       (first.body as { tranId: string }).tranId,
       (second.body as { tranId: string }).tranId,
     );
+  });
+
+  it("prevents concurrent orders from overselling stock", async () => {
+    const batch = await createOpenBatch({ availableKg: 100, minOrderKg: 1 });
+    const token = await signToken("buyer@example.com");
+    const first = await call("/api/orders", { method: "POST", token, body: orderBody(batch._id, 60) });
+    const second = await call("/api/orders", { method: "POST", token, body: orderBody(batch._id, 60) });
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 409);
+    const after = await Batch.findById(batch._id);
+    assert.equal(after?.reservedKg, 60);
+    assert.equal(after?.availableKg, 100);
   });
 
   it("validates batch state and quantity rules", async () => {

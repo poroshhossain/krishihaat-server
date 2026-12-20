@@ -90,8 +90,10 @@ export const batchService = {
     }
 
     const soldKg = await soldKgFor(id);
+    const reservedKg = batch.reservedKg ?? 0;
+    const committedKg = soldKg + reservedKg;
     const nextTotalKg = data.totalKg ?? batch.totalKg;
-    if (nextTotalKg < soldKg) {
+    if (nextTotalKg < committedKg) {
       throw new ConflictError(
         `totalKg cannot be less than the already sold quantity (${soldKg} kg)`,
       );
@@ -104,7 +106,7 @@ export const batchService = {
     if (operatorEmail) filter.operatorEmail = operatorEmail;
     return Batch.findOneAndUpdate(
       filter,
-      { ...data, totalKg: nextTotalKg, availableKg: nextTotalKg - soldKg },
+      { ...data, totalKg: nextTotalKg, availableKg: nextTotalKg - committedKg },
       { returnDocument: "after", runValidators: true },
     ).exec();
   },
@@ -153,10 +155,13 @@ export const batchService = {
     } else if (target === "delivered") {
       await Order.updateMany({ batchId, status: "dispatched" }, { $set: { status: "delivered" } });
     } else if (target === "cancelled") {
+      // Any paid order on a cancelled batch enters the refund-pending workflow,
+      // and pending reservations are released.
       await Order.updateMany(
-        { batchId, status: "confirmed" },
+        { batchId, paymentStatus: "paid" },
         { $set: { status: "cancelled", paymentStatus: "refund_pending" } },
       );
+      await Batch.updateOne({ _id: batchId }, { $set: { reservedKg: 0 } }).exec();
     }
     return updated;
   },

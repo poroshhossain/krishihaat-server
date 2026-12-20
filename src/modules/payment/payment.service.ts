@@ -166,8 +166,21 @@ export const createPaymentService = (options: { client?: SslCommerzClient } = {}
               status: "open",
               availableKg: { $gte: locked.quantityKg },
             },
-            { $inc: { availableKg: -locked.quantityKg } },
-            { session, returnDocument: "after" },
+            [
+              {
+                $set: {
+                  availableKg: { $subtract: ["$availableKg", locked.quantityKg] },
+                  reservedKg: {
+                    $cond: [
+                      { $gte: [{ $ifNull: ["$reservedKg", 0] }, locked.quantityKg] },
+                      { $subtract: [{ $ifNull: ["$reservedKg", 0] }, locked.quantityKg] },
+                      0,
+                    ],
+                  },
+                },
+              },
+            ],
+            { session, returnDocument: "after", updatePipeline: true },
           ).exec();
 
           if (!stock) {
@@ -236,7 +249,14 @@ export const createPaymentService = (options: { client?: SslCommerzClient } = {}
       if (!order) throw new NotFoundError("Order not found for this transaction");
 
       const existing = await paymentFor(order.tranId);
-      if (existing || order.paymentStatus !== "unpaid") {
+      if (order.paymentStatus !== "unpaid") {
+        return {
+          kind: "already_processed",
+          message: "Callback already processed",
+          payment: await paymentFor(order.tranId),
+        };
+      }
+      if (existing) {
         return {
           kind: "already_processed",
           message: "Callback already processed",
@@ -255,6 +275,12 @@ export const createPaymentService = (options: { client?: SslCommerzClient } = {}
           if (!locked) {
             return { kind: "already_processed" as const, payment: await paymentFor(order.tranId) };
           }
+          // Release the reservation held by this now-failed/cancelled order.
+          await Batch.updateOne(
+            { _id: locked.batchId, reservedKg: { $gte: locked.quantityKg } },
+            { $inc: { reservedKg: -locked.quantityKg } },
+            { session },
+          ).exec();
           const [payment] = await Payment.create(
             [paymentData(locked, outcome, payload.val_id, payload.card_type)],
             { session },

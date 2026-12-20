@@ -99,6 +99,7 @@ describe("indexes", () => {
         "district_1_status_1",
         "harvestDate_1",
         "operatorEmail_1_createdAt_-1",
+        "operatorId_1",
         "status_1_harvestDate_1",
         "_id_",
       ].sort(),

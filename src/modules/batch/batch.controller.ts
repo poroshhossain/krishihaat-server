@@ -1,5 +1,7 @@
 import type { Request, Response } from "express";
+import { Types } from "mongoose";
 import { ConflictError, ForbiddenError, NotFoundError } from "../../errors/AppError.js";
+import { isObjectId } from "../../utils/objectId.js";
 import { Crop } from "../crop/crop.model.js";
 import { batchService } from "./batch.service.js";
 import { listBatchesQuerySchema, type ListBatchesQuery } from "./batch.validation.js";
@@ -16,15 +18,19 @@ export const batchController = {
       throw new ConflictError("Inactive crops cannot be used for new batches");
     }
 
+    const userId = req.auth?.userId ?? "";
     const batch = await batchService.create({
       ...req.body,
       cropName: crop.name,
       category: crop.category,
+      // Identity and ownership come only from the verified session.
+      operatorId: isObjectId(userId) ? new Types.ObjectId(userId) : undefined,
       operatorName: req.auth?.name ?? "",
       operatorEmail: req.auth?.email ?? "",
       farmName: req.auth?.farmName ?? "",
       status: "open",
       availableKg: req.body.totalKg,
+      reservedKg: 0,
     });
     return res.status(201).json(batch);
   },

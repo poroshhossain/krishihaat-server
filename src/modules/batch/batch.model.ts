@@ -8,6 +8,8 @@ export type BatchStatus = (typeof BATCH_STATUSES)[number];
 export interface BatchDoc {
   // _id: ObjectId is generated automatically by MongoDB/Mongoose.
   cropId: Types.ObjectId;
+  // Server-owned operator identity from the authenticated session.
+  operatorId?: Types.ObjectId;
   // Snapshot copied from the crop at creation time.
   cropName: string;
   category: string;
@@ -19,6 +21,8 @@ export interface BatchDoc {
   harvestDate: Date;
   totalKg: number;
   availableKg: number;
+  /** Quantity held by pending unpaid orders; not yet deducted from availableKg. */
+  reservedKg: number;
   pricePerKg: number;
   minOrderKg: number;
   deliveryCharge: number;
@@ -34,6 +38,7 @@ export interface BatchDoc {
 const batchSchema = new Schema<BatchDoc>(
   {
     cropId: { type: Schema.Types.ObjectId, ref: "Crop", required: true },
+    operatorId: { type: Schema.Types.ObjectId, ref: "User" },
     cropName: { type: String, required: true, trim: true },
     category: { type: String, required: true, trim: true },
     title: { type: String, required: true, trim: true },
@@ -67,6 +72,19 @@ const batchSchema = new Schema<BatchDoc>(
         message: "availableKg must be finite and cannot exceed totalKg",
       },
     },
+    reservedKg: {
+      type: Number,
+      required: true,
+      min: 0,
+      default: 0,
+      validate: {
+        validator(this: unknown, value: number): boolean {
+          const totalKg = (this as { totalKg?: number }).totalKg;
+          return Number.isFinite(value) && (totalKg === undefined || value <= totalKg);
+        },
+        message: "reservedKg must be finite and cannot exceed totalKg",
+      },
+    },
     pricePerKg: { type: Number, required: true, min: 0, validate: finiteNumber },
     minOrderKg: { type: Number, required: true, min: 0, validate: finiteNumber },
     // Flat delivery charge per order in BDT.
@@ -97,6 +115,7 @@ batchSchema.pre("validate", function () {
 });
 
 batchSchema.index({ cropId: 1 }, { name: "cropId_1" });
+batchSchema.index({ operatorId: 1 }, { name: "operatorId_1" });
 batchSchema.index({ status: 1, harvestDate: 1 }, { name: "status_1_harvestDate_1" });
 batchSchema.index({ operatorEmail: 1, createdAt: -1 }, { name: "operatorEmail_1_createdAt_-1" });
 batchSchema.index({ district: 1, status: 1 }, { name: "district_1_status_1" });
