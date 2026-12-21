@@ -7,6 +7,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JSONWebKey
 import mongoose from "mongoose";
 import { after, before, describe, it } from "node:test";
 import { MongoMemoryServer } from "mongodb-memory-server";
+import { config } from "../../config/env.js";
 import { errorHandler } from "../../middlewares/error.middleware.js";
 import {
   createAuthMiddlewares,
@@ -260,6 +261,23 @@ describe("harvest assistant recommendations", () => {
     assert.match(body.answer, /couldn't find any open batches/i);
     assert.equal(requests.length, 1); // no second Gemini call
     requests = [];
+  });
+});
+
+describe("missing configuration", () => {
+  it("returns a friendly error when GEMINI_API_KEY is absent", async () => {
+    const original = config.gemini.apiKey;
+    config.gemini.apiKey = undefined;
+    try {
+      const service = createAiService();
+      await assert.rejects(
+        () => service.harvestAssistant("I need mangoes in Dhaka"),
+        (error: { statusCode?: number; message?: string }) =>
+          error.statusCode === 503 && /not configured/i.test(error.message ?? ""),
+      );
+    } finally {
+      config.gemini.apiKey = original;
+    }
   });
 });
 

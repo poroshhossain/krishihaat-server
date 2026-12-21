@@ -103,6 +103,9 @@ const monthRange = (month?: string) => {
 const asAiError = (error: unknown): AiError => {
   const status = (error as { status?: number }).status;
   const message = error instanceof Error ? error.message : String(error);
+  if (/Missing required environment variable: GEMINI_API_KEY/i.test(message)) {
+    return new AiError("Harvest assistant is not configured on the server.", 503);
+  }
   if (status === 429 || /RESOURCE_EXHAUSTED|QUOTA|RATE_LIMIT/i.test(message)) {
     return new AiError(
       "Gemini is busy right now (free-tier limit). Please try again shortly.",
