@@ -137,6 +137,8 @@ npm run seed
 
 Safety rules: refuses when `NODE_ENV=production`; refuses without `SEED_ALLOW=true`; admin password must be 12+ characters and is hashed (never stored plaintext); if the admin email already exists with a non-admin role, seeding aborts. To use the seeded admin, sign in from the client and promote/verify as needed — public registration can never create an admin.
 
+Full details, safety notes and relationship verification: `docs/SEED_DATA.md`.
+
 ## Testing and quality assurance
 
 ```bash

@@ -58,6 +58,44 @@ describe("idempotent seed", () => {
     assert.ok(String(account.password).length > 10);
   });
 
+  it("seeded relationships are consistent", async () => {
+    const crops = await Crop.find().select("_id").lean();
+    const users = await User.find().select("email").lean();
+    const batches = await Batch.find().lean();
+    const orders = await Order.find().lean();
+    const payments = await Payment.find().lean();
+
+    const cropIds = new Set(crops.map((crop) => crop._id.toString()));
+    const emails = new Set(users.map((user) => user.email));
+    const batchIds = new Set(batches.map((batch) => batch._id.toString()));
+    const orderIds = new Set(orders.map((order) => order._id.toString()));
+
+    for (const batch of batches) {
+      assert.ok(cropIds.has(batch.cropId.toString()), "batch cropId must reference a crop");
+      assert.ok(emails.has(batch.operatorEmail), "batch operatorEmail must reference a user");
+    }
+    for (const order of orders) {
+      assert.ok(batchIds.has(order.batchId.toString()), "order batchId must reference a batch");
+      assert.ok(emails.has(order.buyerEmail), "order buyerEmail must reference a user");
+      assert.ok(emails.has(order.operatorEmail), "order operatorEmail must reference a user");
+    }
+    for (const payment of payments) {
+      assert.ok(batchIds.has(payment.batchId.toString()), "payment batchId must reference a batch");
+      if (payment.status === "VALID" || payment.status === "FAILED") {
+        assert.ok(orderIds.has(payment.orderId.toString()), "payment orderId must reference an order");
+      }
+      assert.equal(payment.provider, "stripe");
+      assert.equal(payment.currency, "bdt");
+    }
+    const paidOrders = orders.filter((order) => order.paymentStatus === "paid");
+    const validPayments = payments.filter((payment) => payment.status === "VALID");
+    assert.equal(paidOrders.length, validPayments.length);
+    for (const order of paidOrders) {
+      const match = validPayments.find((payment) => payment.tranId === order.tranId);
+      assert.ok(match, `paid order ${order.tranId} must have a VALID payment`);
+    }
+  });
+
   it("does not overwrite existing documents on a second run", async () => {
     const crop = await Crop.findOne({ name: "Himsagar Mango" });
     assert.ok(crop);

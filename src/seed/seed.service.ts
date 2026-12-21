@@ -352,6 +352,13 @@ export const runSeed = async (): Promise<Record<string, number>> => {
     ).exec();
   }
 
+  const operatorByEmail = new Map(
+    (await User.find({ role: "operator" }).select("email _id").lean().exec()).map((user) => [
+      user.email,
+      user._id,
+    ]),
+  );
+
   for (const batch of BATCHES) {
     const crop = cropByName(batch.crop);
     if (!crop) throw new Error(`Seed crop missing: ${batch.crop}`);
@@ -361,6 +368,7 @@ export const runSeed = async (): Promise<Record<string, number>> => {
       {
         $setOnInsert: {
           cropId: new mongoose.Types.ObjectId(cropId),
+          operatorId: operatorByEmail.get(batch.operator.email),
           cropName: crop.name,
           category: crop.category,
           title: batch.title,
@@ -422,11 +430,13 @@ export const runSeed = async (): Promise<Record<string, number>> => {
           orderId: new mongoose.Types.ObjectId(seedId(`order:${order.key}`)),
           batchId: new mongoose.Types.ObjectId(seedId(`batch:${batch.key}`)),
           tranId,
-          valId: `VAL-SEED-${order.key}`,
+          provider: "stripe",
+          checkoutSessionId: `cs_test_seed_${order.key}`,
+          paymentIntentId: `pi_seed_${order.key}`,
+          paidAt: now,
           amount: order.quantityKg * batch.pricePerKg + 20,
-          currency: "BDT",
+          currency: "bdt",
           status: "VALID",
-          cardType: "bKash",
           buyerEmail: order.buyer.email,
           operatorEmail: batch.operator.email,
           cropName: crop?.name ?? batch.crop,
@@ -440,17 +450,47 @@ export const runSeed = async (): Promise<Record<string, number>> => {
     { key: "failed", status: "FAILED" as const },
     { key: "cancelled", status: "CANCELLED" as const },
   ]) {
+    // Create the referenced unpaid order so every payment points to a real order.
+    await Order.updateOne(
+      { _id: new mongoose.Types.ObjectId(seedId(`order:${outcome.key}`)) },
+      {
+        $setOnInsert: {
+          batchId: new mongoose.Types.ObjectId(seedId("batch:batch-1")),
+          batchTitle: BATCHES[0].title,
+          cropName: CROPS[0].name,
+          image: "https://example.com/krishihaat-batch.jpg",
+          harvestDate: new Date(now.getTime() + BATCHES[0].harvestOffsetDays * 86400000),
+          operatorEmail: OPERATORS[0].email,
+          farmName: OPERATORS[0].farmName,
+          buyerName: BUYERS[0].name,
+          buyerEmail: BUYERS[0].email,
+          buyerPhone: "01700000000",
+          deliveryAddress: BUYERS[0].district,
+          deliveryDistrict: BUYERS[0].district,
+          quantityKg: 2,
+          pricePerKg: BATCHES[0].pricePerKg,
+          deliveryCharge: 20,
+          totalAmount: 2 * BATCHES[0].pricePerKg + 20,
+          status: "failed",
+          paymentStatus: "unpaid",
+          tranId: `KH-SEED-${outcome.key}`,
+        },
+      },
+      { upsert: true },
+    ).exec();
+
     await Payment.updateOne(
       { _id: new mongoose.Types.ObjectId(seedId(`payment:${outcome.key}`)) },
       {
         $setOnInsert: {
-          orderId: new mongoose.Types.ObjectId(seedId(`order-unpaid-${outcome.key}`)),
+          orderId: new mongoose.Types.ObjectId(seedId(`order:${outcome.key}`)),
           batchId: new mongoose.Types.ObjectId(seedId("batch:batch-1")),
           tranId: `KH-SEED-${outcome.key}`,
           amount: 100,
-          currency: "BDT",
+          currency: "bdt",
           status: outcome.status,
-          cardType: "VISA",
+          provider: "stripe",
+          checkoutSessionId: `cs_test_seed_${outcome.key}`,
           buyerEmail: BUYERS[0].email,
           operatorEmail: OPERATORS[0].email,
           cropName: CROPS[0].name,
