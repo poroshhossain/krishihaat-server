@@ -77,6 +77,25 @@ export const batchService = {
     return Batch.find({ operatorEmail }).populate("cropId").exec();
   },
 
+  /** Page of batches owned by one operator, newest first (Challenge 3 parity). */
+  async findByOperatorPage(
+    operatorEmail: string,
+    page: number,
+    limit: number,
+  ): Promise<BatchPage> {
+    const filter = { operatorEmail };
+    const [batches, total] = await Promise.all([
+      Batch.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate("cropId")
+        .exec(),
+      Batch.countDocuments(filter).exec(),
+    ]);
+    return { batches, total, page, totalPages: Math.ceil(total / limit) };
+  },
+
   /** Editable fields only; cropId, operator identity and availableKg are excluded by Zod. */
   async updateEditable(
     id: string,

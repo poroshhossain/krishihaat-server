@@ -11,6 +11,7 @@ import { requireBatchOwnership } from "./batch.ownership.js";
 import {
   createBatchSchema,
   listBatchesQuerySchema,
+  mineBatchesQuerySchema,
   updateBatchSchema,
   updateBatchStatusSchema,
 } from "./batch.validation.js";
@@ -27,6 +28,7 @@ export const createBatchRouter = (auth: BatchAuth): Router => {
     auth.verifyToken,
     auth.verifyUser,
     auth.verifyOperatorOrAdmin,
+    validate({ query: mineBatchesQuerySchema }),
     batchController.findMine,
   );
   router.get(

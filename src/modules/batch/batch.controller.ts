@@ -45,7 +45,13 @@ export const batchController = {
   },
 
   async findMine(req: Request, res: Response): Promise<Response> {
-    return res.json(await batchService.findByOperator(req.auth?.email ?? ""));
+    const email = req.auth?.email ?? "";
+    const query = (res.locals.validatedQuery ?? {}) as { page?: number; limit?: number };
+    return res.json(
+      query.page !== undefined || query.limit !== undefined
+        ? await batchService.findByOperatorPage(email, query.page ?? 1, query.limit ?? 9)
+        : await batchService.findByOperator(email),
+    );
   },
 
   async findById(req: Request, res: Response): Promise<Response> {

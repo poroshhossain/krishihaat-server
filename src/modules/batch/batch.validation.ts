@@ -31,6 +31,14 @@ export const updateBatchStatusSchema = z.object({ status: z.enum(BATCH_STATUSES)
 export const BATCH_SORTS = ["price-asc", "price-desc", "harvest-asc", "latest"] as const;
 
 /** Challenge 1/3: only these query params are accepted on the public list. */
+/** Optional paging for `/api/batches/mine`; without it the full array is returned. */
+export const mineBatchesQuerySchema = z
+  .object({
+    page: z.coerce.number().int().positive().optional(),
+    limit: z.coerce.number().int().positive().max(50).optional(),
+  })
+  .strict();
+
 export const listBatchesQuerySchema = z
   .object({
     search: z.string().max(100).optional(),

@@ -487,6 +487,60 @@ describe("POST /api/batches — verified operators only", () => {
   });
 });
 
+describe("GET /api/batches/mine — operator pagination", () => {
+  it("returns an array by default and a paginated page when paged", async () => {
+    const token = await signToken("operator@example.com");
+    const before = await call("/api/batches/mine", { token });
+    assert.equal(before.status, 200);
+    assert.equal(Array.isArray(before.body), true);
+    const initialCount = (before.body as unknown as unknown[]).length;
+
+    const crop = await createCrop();
+    for (let i = 0; i < 3; i++) {
+      await Batch.create({
+        ...batchBody(crop._id, { title: `Mine page batch ${i}` }),
+        cropName: crop.name,
+        category: crop.category,
+        operatorName: "Operator One",
+        operatorEmail: "operator@example.com",
+        farmName: "Farm One",
+        availableKg: 100,
+        reservedKg: 0,
+        status: "open",
+      });
+    }
+
+    const all = await call("/api/batches/mine", { token });
+    assert.equal(all.status, 200);
+    assert.equal(Array.isArray(all.body), true);
+    assert.equal((all.body as unknown as unknown[]).length, initialCount + 3);
+
+    const total = initialCount + 3;
+    const page1 = await call("/api/batches/mine?page=1&limit=2", { token });
+    assert.equal(page1.status, 200);
+    assert.deepEqual(
+      Object.keys(page1.body ?? {}).sort(),
+      ["batches", "page", "total", "totalPages"],
+    );
+    assert.equal((page1.body as { total: number }).total, total);
+    assert.equal((page1.body as { totalPages: number }).totalPages, Math.ceil(total / 2));
+    assert.equal((page1.body as { batches: unknown[] }).batches.length, 2);
+
+    const page2 = await call("/api/batches/mine?page=2&limit=2", { token });
+    assert.equal((page2.body as { batches: unknown[] }).batches.length, 2);
+    const lastPage = await call(`/api/batches/mine?page=${Math.ceil(total / 2)}&limit=2`, { token });
+    assert.equal((lastPage.body as { batches: unknown[] }).batches.length, total % 2 === 0 ? 2 : 1);
+
+    const other = await call("/api/batches/mine?page=1&limit=2", {
+      token: await signToken("other@example.com"),
+    });
+    assert.equal((other.body as { total: number }).total, 0);
+
+    assert.equal((await call("/api/batches/mine?page=0", { token })).status, 422);
+    assert.equal((await call("/api/batches/mine", {})).status, 401);
+  });
+});
+
 describe("PATCH /api/batches/:id — edit and stock consistency", () => {
   it("blocks other operators, closed batches and overselling edits", async () => {
     const batch = await createBatchDoc();
