@@ -1,5 +1,8 @@
 # KrishiHaat Server
 
+- **Live site:** https://krishihaat.vercel.app
+- **AI:** *KrishiHaat Harvest Assistant* (`POST /api/ai/harvest-assistant`) — a Google Gemini assistant that extracts buyer intent, queries real open batches from MongoDB and returns grounded recommendations with batch links. The Gemini API key stays server-only in `.env`.
+
 ## Project purpose
 
 KrishiHaat ("krishi" = farming, "haat" = market) is a Bangladesh-focused agricultural **pre-order marketplace**. Buyers reserve kilograms from an upcoming harvest before it is picked; verified farmers (operators) publish harvest batches; admins manage the crop catalog, verify operators and oversee orders and payments.
@@ -71,7 +74,7 @@ Requirements: Node.js 20+, MongoDB **replica set or Atlas** (multi-document tran
 | `AI_RATE_LIMIT_WINDOW_MS`   | `3600000`                                     | Rate-limit window                                                                   |
 | `SEED_ALLOW`                | `true`                                        | Explicit opt-in required for seeding                                                |
 | `SEED_ADMIN_EMAIL`          | `admin@krishihaat.test`                       | Protected admin seeding email                                                       |
-| `SEED_ADMIN_PASSWORD`       | `<12+ chars>`                                 | Protected admin seeding password                                                    |
+| `SEED_ADMIN_PASSWORD`       | `<10+ chars>`                                 | Protected admin seeding password                                                    |
 
 Never commit `.env`. The client's required Better Auth configuration is documented in `docs/CLIENT_AUTH_CONFIG.md`.
 
@@ -135,9 +138,24 @@ SEED_ADMIN_PASSWORD=choose-a-long-random-password
 npm run seed
 ```
 
-Safety rules: refuses when `NODE_ENV=production`; refuses without `SEED_ALLOW=true`; admin password must be 12+ characters and is hashed (never stored plaintext); if the admin email already exists with a non-admin role, seeding aborts. To use the seeded admin, sign in from the client and promote/verify as needed — public registration can never create an admin.
+Safety rules: refuses when `NODE_ENV=production`; refuses without `SEED_ALLOW=true`; admin password must be 10+ characters and is hashed (never stored plaintext); if the admin email already exists with a non-admin role, seeding aborts. To use the seeded admin, sign in from the client and promote/verify as needed — public registration can never create an admin.
 
 Full details, safety notes and relationship verification: `docs/SEED_DATA.md`.
+
+### Development test accounts (local seed only)
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `poroshdevhub@gmail.com` | `ASDasd123@` |
+| Verified operator | `operator1@krishihaat.test` | `ASDasd123@` |
+| Verified operator | `operator2@krishihaat.test` | `ASDasd123@` |
+| Buyer | `buyer1@krishihaat.test` | `ASDasd123@` |
+
+Never reuse development credentials in production; `SEED_ALLOW` must be false there.
+
+### Payment provider note (Assignment 10 deviation)
+
+Assignment 10 specifies SSLCommerz, but this implementation uses **Stripe Checkout + signed webhooks** per an explicit project requirement to replace SSLCommerz. Payments stay in BDT (`STRIPE_CURRENCY=bdt`, a supported two-decimal Stripe presentment currency) with no currency conversion. Assignment functionality is preserved: server-side pricing, atomic stock deduction, failed/cancelled handling, `refund_pending` on cancellation, duplicate prevention, and aggregation-based dashboards. `/payment/fail` redirects to `/payment/cancel`.
 
 ## Testing and quality assurance
 
