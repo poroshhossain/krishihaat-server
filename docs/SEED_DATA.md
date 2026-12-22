@@ -17,7 +17,8 @@ The seed script creates a realistic, internally consistent Bangladesh agricultur
 
 - Refuses when `NODE_ENV=production`.
 - Refuses unless `SEED_ALLOW=true`.
-- `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` must be set; password must be 12+ characters and is hashed before storage.
+- `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` must be set; password must be 10+ characters and is hashed before storage.
+- The admin, operators and buyers all receive a BetterAuth credential account using `SEED_ADMIN_PASSWORD`, so every seeded user signs in with the same password.
 - Uses deterministic ids (`$setOnInsert`) so rerunning **never overwrites** existing documents.
 - If the admin email already exists with a non-admin role, seeding aborts.
 - No credentials are hardcoded in source; `.env` is gitignored.
