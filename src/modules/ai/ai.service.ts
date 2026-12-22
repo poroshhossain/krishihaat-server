@@ -100,8 +100,13 @@ const monthRange = (month?: string) => {
   };
 };
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const asAiError = (error: unknown): AiError => {
   const status = (error as { status?: number }).status;
+  const name = error instanceof Error ? error.name : "Error";
+  // Log only sanitized metadata — never API keys or raw response bodies.
+  console.error("[AI] Gemini request failed", { status, name });
   const message = error instanceof Error ? error.message : String(error);
   if (/Missing required environment variable: GEMINI_API_KEY/i.test(message)) {
     return new AiError("Harvest assistant is not configured on the server.", 503);
@@ -125,6 +130,16 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
     try {
       return await client().generate(request);
     } catch (error) {
+      const status = (error as { status?: number }).status;
+      const transient = status === undefined || status >= 500;
+      if (transient) {
+        await sleep(300);
+        try {
+          return await client().generate(request);
+        } catch (retryError) {
+          throw asAiError(retryError);
+        }
+      }
       throw asAiError(error);
     }
   };
