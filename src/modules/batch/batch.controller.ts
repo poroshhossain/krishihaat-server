@@ -28,7 +28,9 @@ export const batchController = {
       operatorId: isObjectId(userId) ? new Types.ObjectId(userId) : undefined,
       operatorName: req.auth?.name ?? "",
       operatorEmail: req.auth?.email ?? "",
-      farmName: req.auth?.farmName ?? "",
+      // Some operators (e.g. Google sign-ups) have no farmName in their profile;
+      // fall back to a non-empty label so batch creation never fails validation.
+      farmName: req.auth?.farmName?.trim() || `${req.auth?.name?.trim() || "Independent"}'s Farm`,
       status: "open",
       availableKg: req.body.totalKg,
       reservedKg: 0,

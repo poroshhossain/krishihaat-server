@@ -63,6 +63,13 @@ const users: Record<string, AuthUserRecord> = {
     isVerified: false,
     farmName: "New Farm",
   },
+  "nofarm@example.com": {
+    id: "nofarm-id",
+    name: "No Farm Operator",
+    email: "nofarm@example.com",
+    role: "operator",
+    isVerified: true,
+  },
 };
 
 let mongod: MongoMemoryServer;
@@ -433,6 +440,17 @@ describe("POST /api/batches — verified operators only", () => {
     assert.equal(batch.operatorEmail, "operator@example.com");
     assert.equal(batch.cropName, crop.name);
     assert.equal(batch.farmName, "Farm One");
+  });
+
+  it("allows a verified operator without a farm name to create a batch", async () => {
+    const crop = await createCrop(true);
+    const response = await call("/api/batches", {
+      method: "POST",
+      token: await signToken("nofarm@example.com"),
+      body: batchBody(crop._id),
+    });
+    assert.equal(response.status, 201);
+    assert.equal((response.body as { farmName: string }).farmName, "No Farm Operator's Farm");
   });
 
   it("rejects inactive/missing crops and invalid payloads", async () => {
