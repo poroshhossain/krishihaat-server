@@ -236,7 +236,17 @@ describe("admin user management", () => {
       assert.ok(user.email);
       assert.ok(user.role);
       assert.ok("isVerified" in user);
+      assert.equal(typeof user.id, "string");
+      assert.equal(user.id, String(user._id));
     }
+  });
+
+  it("returns a usable id in paginated user lists for verify actions", async () => {
+    const response = await call("/api/admin/users?page=1&limit=9", { token: await admin() });
+    assert.equal(response.status, 200);
+    const body = response.body as unknown as { users: Array<{ id: string; _id: string }> };
+    assert.equal(body.users.length, 4);
+    for (const row of body.users) assert.equal(row.id, String(row._id));
   });
 
   it("filters by role and verification status", async () => {

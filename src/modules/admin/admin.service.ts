@@ -12,8 +12,14 @@ const SAFE_USER_FIELDS =
 
 const first = (rows: Array<Record<string, unknown>>) => rows[0] ?? {};
 
+/** Expose a stable string `id` alongside `_id` for dashboard action URLs. */
+const withUserId = (row: Record<string, unknown>) => ({
+  ...row,
+  id: String(row._id),
+});
+
 export const adminService = {
-  listUsers(filters: ListUsersQuery) {
+  async listUsers(filters: ListUsersQuery) {
     const query: Record<string, unknown> = {};
     if (filters.role) query.role = filters.role;
     if (filters.isVerified !== undefined) query.isVerified = filters.isVerified;
@@ -22,7 +28,12 @@ export const adminService = {
       const pattern = new RegExp(escaped, "i");
       query.$or = [{ name: pattern }, { email: pattern }, { district: pattern }];
     }
-    return User.find(query).select(SAFE_USER_FIELDS).sort({ createdAt: -1 }).lean().exec();
+    const rows = (await User.find(query)
+      .select(SAFE_USER_FIELDS)
+      .sort({ createdAt: -1 })
+      .lean()
+      .exec()) as unknown as Array<Record<string, unknown>>;
+    return rows.map(withUserId);
   },
 
   async listUsersPage(filters: ListUsersQuery) {
@@ -41,7 +52,8 @@ export const adminService = {
       throw new ConflictError("Only operators can be verified or unverified");
     }
     await User.updateOne({ _id: id, role: "operator" }, { $set: { isVerified } }).exec();
-    return User.findById(id).select(SAFE_USER_FIELDS).lean().exec();
+    const updated = await User.findById(id).select(SAFE_USER_FIELDS).lean().exec();
+    return withUserId((updated ?? {}) as unknown as Record<string, unknown>);
   },
 
   /** All batches with operator/crop lookups and sold vs total quantity. */
