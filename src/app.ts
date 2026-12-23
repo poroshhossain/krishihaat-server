@@ -1,39 +1,44 @@
-import express, {
-  type Application,
-  type Request,
-  type Response,
-  type NextFunction,
-} from "express";
+import express, { type Application } from "express";
 import cors from "cors";
+import helmet from "helmet";
+import { toNodeHandler } from "better-auth/node";
 import routes from "./routes/index.js";
-import { config } from "./config/env.js";
+import { getAuth } from "./lib/auth.js";
+import { paymentController } from "./modules/payment/payment.controller.js";
+import { corsOptions } from "./config/cors.js";
+import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
+import { healthHandler } from "./utils/health.js";
 
 const app: Application = express();
 
-// Global middlewares
-app.use(cors({ origin: config.corsOrigin }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Security and request parsing
+app.disable("x-powered-by");
+app.use(helmet());
+app.use(cors(corsOptions));
 
-// Health check
-app.get("/health", (_req: Request, res: Response) => {
-  res.status(200).json({ status: "ok" });
-});
+// Better Auth must see the raw request stream, so its handler is mounted
+// before the JSON/urlencoded body parsers and before the REST routers.
+app.all("/api/auth/*splat", (req, res) => toNodeHandler(getAuth())(req, res));
+
+// Stripe webhooks require the exact raw body for signature verification, so
+// this route MUST be registered before express.json().
+app.post(
+  "/api/payments/webhook",
+  express.raw({ type: "application/json" }),
+  (req, res) => paymentController.webhook(req, res),
+);
+
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+
+// Liveness (both the legacy path and the documented /api/health)
+app.get("/health", healthHandler);
 
 // Feature module routes
 app.use("/api", routes);
 
-// 404 handler
-app.use((_req: Request, res: Response) => {
-  res.status(404).json({ message: "Route not found" });
-});
-
-// Centralized error handler
-app.use(
-  (err: Error, _req: Request, res: Response, _next: NextFunction): void => {
-    console.error(err);
-    res.status(500).json({ message: "Internal server error" });
-  },
-);
+// Uniform 404 + error responses
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 export default app;
