@@ -28,6 +28,7 @@ describe("loadConfig", () => {
     assert.deepEqual(config.auth.algorithms, ["EdDSA"]);
     assert.equal(config.auth.rateLimitMax, 30);
     assert.equal(config.gemini.model, "gemini-4-hydrogen");
+    assert.equal(config.gemini.timeoutMs, 12000);
     assert.equal(config.gemini.rateLimitMax, 10);
     assert.equal(config.gemini.rateLimitWindowMs, 3600000);
   });
@@ -93,6 +94,17 @@ describe("loadConfig", () => {
     });
     assert.equal(config.auth.googleClientId, "client-id");
     assert.equal(config.auth.googleClientSecret, "client-secret");
+  });
+
+  it("accepts MONGODB_URI and BETTER_AUTH_URL deployment aliases", () => {
+    const config = loadConfig({
+      MONGODB_URI: "mongodb://127.0.0.1:27017/alias-db",
+      BETTER_AUTH_URL: "https://api.example.com",
+      GEMINI_TIMEOUT_MS: "8000",
+    });
+    assert.equal(config.mongoUri, "mongodb://127.0.0.1:27017/alias-db");
+    assert.equal(config.auth.baseUrl, "https://api.example.com");
+    assert.equal(config.gemini.timeoutMs, 8000);
   });
 
   it("rejects an invalid NODE_ENV", () => {
