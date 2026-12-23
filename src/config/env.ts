@@ -39,6 +39,7 @@ export interface StripeConfig {
 export interface GeminiConfig {
   apiKey?: string;
   model: string;
+  timeoutMs: number;
   rateLimitMax: number;
   rateLimitWindowMs: number;
 }
@@ -62,14 +63,17 @@ export interface AppConfig {
   gemini: GeminiConfig;
 }
 
-const REQUIRED_MONGO_ERROR = "Missing required environment variable: MONGO_URI";
+const REQUIRED_MONGO_ERROR =
+  "Missing required environment variable: MONGO_URI (or MONGODB_URI)";
 const REQUIRED_SECRET_ERROR =
   "Missing or too short required environment variable: BETTER_AUTH_SECRET (minimum 32 characters)";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.string().optional(),
-  MONGO_URI: z.string({ error: REQUIRED_MONGO_ERROR }).min(1, { error: REQUIRED_MONGO_ERROR }),
+  MONGO_URI: z.string().optional(),
+  // Common deployment-alias; MONGO_URI takes precedence when both are set.
+  MONGODB_URI: z.string().optional(),
   DB_NAME: z.string().default("krishihaat-db"),
   MONGO_SERVER_SELECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
   MONGO_MAX_POOL_SIZE: z.coerce.number().int().positive().default(10),
@@ -78,6 +82,8 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().optional(),
   CLIENT_URL: z.string().default("http://localhost:3000"),
   AUTH_BASE_URL: z.string().optional(),
+  // Better Auth documentation alias; AUTH_BASE_URL takes precedence.
+  BETTER_AUTH_URL: z.string().optional(),
   AUTH_JWKS_URL: z.string().optional(),
   AUTH_JWT_ISSUER: z.string().optional(),
   AUTH_JWT_AUDIENCE: z.string().optional(),
@@ -94,7 +100,8 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().optional(),
   BACKEND_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-4-hydrogen"),
+  GEMINI_MODEL: z.string().default("gemini-3.1-flash-lite"),
+  GEMINI_TIMEOUT_MS: z.coerce.number().int().positive().default(12000),
   AI_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(3600000),
 });
@@ -127,20 +134,23 @@ const resolveAuthSecret = (value: string | undefined, isProduction: boolean): st
  */
 export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
   const parsed = envSchema.parse(env);
+  const mongoUri = parsed.MONGO_URI || parsed.MONGODB_URI;
+  if (!mongoUri) throw new Error(REQUIRED_MONGO_ERROR);
   const isProduction = parsed.NODE_ENV === "production";
   const port = parsePort(parsed.PORT, 5000);
   const corsOrigins = parseList(parsed.CORS_ORIGINS ?? parsed.CORS_ORIGIN ?? parsed.CLIENT_URL);
   const frontendUrl = parsed.FRONTEND_URL ?? parsed.CLIENT_URL;
   const backendUrl = parsed.BACKEND_URL ?? `http://localhost:${port}`;
   // Auth is now hosted by this server; default to its own origin, not the client.
-  const authBaseUrl = parsed.AUTH_BASE_URL ?? `http://localhost:${port}`;
+  const authBaseUrl =
+    parsed.AUTH_BASE_URL ?? parsed.BETTER_AUTH_URL ?? `http://localhost:${port}`;
   const configuredAlgorithms = parseList(parsed.AUTH_JWT_ALGORITHMS);
 
   return {
     nodeEnv: parsed.NODE_ENV,
     isProduction,
     port,
-    mongoUri: parsed.MONGO_URI,
+    mongoUri,
     dbName: parsed.DB_NAME,
     mongoServerSelectionTimeoutMs: parsed.MONGO_SERVER_SELECTION_TIMEOUT_MS,
     mongoMaxPoolSize: parsed.MONGO_MAX_POOL_SIZE,
@@ -171,6 +181,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     gemini: {
       apiKey: parsed.GEMINI_API_KEY,
       model: parsed.GEMINI_MODEL,
+      timeoutMs: parsed.GEMINI_TIMEOUT_MS,
       rateLimitMax: parsed.AI_RATE_LIMIT_MAX,
       rateLimitWindowMs: parsed.AI_RATE_LIMIT_WINDOW_MS,
     },

@@ -73,7 +73,14 @@ export class PaymentError extends AppError {
 
 /** Gemini/AI failure or free-tier throttling. */
 export class AiError extends AppError {
-  constructor(message = "Harvest assistant is unavailable", statusCode = 502) {
+  readonly providerFailure: boolean;
+
+  constructor(
+    message = "Harvest assistant is unavailable",
+    statusCode = 502,
+    providerFailure = false,
+  ) {
     super(message, statusCode, "AI_ERROR");
+    this.providerFailure = providerFailure;
   }
 }

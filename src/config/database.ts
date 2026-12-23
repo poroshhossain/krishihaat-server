@@ -30,8 +30,8 @@ export const connectDatabase = async (): Promise<typeof mongoose> => {
     state.promise = mongoose
       .connect(config.mongoUri, {
         dbName: config.dbName,
-        // Fail fast instead of buffering queries for 10s when disconnected.
-        bufferCommands: false,
+        // Mongoose buffering stays enabled as a safety net; ensureDatabase
+        // explicitly awaits this connection before any DB-dependent request.
         serverSelectionTimeoutMS: config.mongoServerSelectionTimeoutMs,
         maxPoolSize: config.mongoMaxPoolSize,
       })

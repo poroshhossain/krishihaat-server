@@ -1,9 +1,15 @@
 import { Type, type Schema } from "@google/genai";
+import { Types } from "mongoose";
 import { config, requireConfigValue } from "../../config/env.js";
 import { AiError } from "../../errors/AppError.js";
 import { Batch } from "../batch/batch.model.js";
 import { BD_DISTRICTS } from "../user/user.model.js";
-import { createGeminiClient, type GeminiClient, type GeminiRequest } from "./gemini.client.js";
+import {
+  createGeminiClient,
+  GeminiTimeoutError,
+  type GeminiClient,
+  type GeminiRequest,
+} from "./gemini.client.js";
 import {
   geminiIntentSchema,
   geminiRecommendationSchema,
@@ -108,32 +114,66 @@ const asAiError = (error: unknown): AiError => {
   // Log only sanitized metadata — never API keys or raw response bodies.
   console.error("[AI] Gemini request failed", { status, name });
   const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof GeminiTimeoutError || status === 504) {
+    return new AiError("Gemini took too long to respond. Please try again.", 504, true);
+  }
   if (/Missing required environment variable: GEMINI_API_KEY/i.test(message)) {
     return new AiError("Harvest assistant is not configured on the server.", 503);
+  }
+  if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/i.test(message)) {
+    return new AiError("Harvest assistant authentication failed. Please contact support.", 503);
   }
   if (status === 429 || /RESOURCE_EXHAUSTED|QUOTA|RATE_LIMIT/i.test(message)) {
     return new AiError(
       "Gemini is busy right now (free-tier limit). Please try again shortly.",
       503,
+      true,
     );
   }
-  return new AiError("Harvest assistant is temporarily unavailable.", 502);
+  return new AiError("Harvest assistant is temporarily unavailable.", 502, true);
+};
+
+/** Deterministic, strictly database-grounded explanation when ranking is throttled. */
+const groundedFallbackAnswer = (
+  intent: GeminiIntent,
+  batches: HarvestBatchResult[],
+): string => {
+  if (batches.length === 0) {
+    return "I couldn't find any open batches matching that request right now. Try a different crop, district, quantity or month.";
+  }
+  const parts = batches.slice(0, 3).map(
+    (batch) =>
+      `${batch.title} in ${batch.district}: ${batch.availableKg} kg available at ${batch.pricePerKg} BDT/kg (minimum ${batch.minOrderKg} kg, harvest ${new Date(batch.harvestDate).toLocaleDateString("en-GB", { timeZone: "UTC" })}, ${batch.farmName}).`,
+  );
+  const context = [
+    intent.crop ? ` for ${intent.crop}` : "",
+    intent.district ? ` in ${intent.district}` : "",
+    intent.quantityKg ? ` (${intent.quantityKg} kg requested)` : "",
+  ].join("");
+  return `Here are real open KrishiHaat harvests${context}: ${parts.join(" ")} Open a batch below to pre-order.`;
 };
 
 export const createAiService = (options: { gemini?: GeminiClient; model?: string } = {}) => {
   const model = options.model ?? config.gemini.model;
   const client = (): GeminiClient =>
     options.gemini ??
-    createGeminiClient(requireConfigValue(config.gemini.apiKey, "GEMINI_API_KEY"), model);
+    createGeminiClient(
+      requireConfigValue(config.gemini.apiKey, "GEMINI_API_KEY"),
+      model,
+      config.gemini.timeoutMs,
+    );
 
   const generate = async (request: GeminiRequest): Promise<string> => {
     try {
       return await client().generate(request);
     } catch (error) {
       const status = (error as { status?: number }).status;
-      const transient = status === undefined || status >= 500;
+      // Retry only transient network/5xx; never retry quota, auth, validation or timeout.
+      const transient =
+        !(error instanceof GeminiTimeoutError) &&
+        (status === undefined || (status >= 500 && status !== 504));
       if (transient) {
-        await sleep(300);
+        await sleep(250);
         try {
           return await client().generate(request);
         } catch (retryError) {
@@ -146,9 +186,12 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
 
   return {
     async harvestAssistant(message: string): Promise<HarvestAssistantResponse> {
-      // 1. Let Gemini understand the natural-language request.
+      // 1. Let Gemini understand the natural-language request. Provide the
+      // current UTC date explicitly so "this month" resolves against real time.
+      const now = new Date();
+      const currentMonth = now.toISOString().slice(0, 7);
       const intentText = await generate({
-        systemInstruction: `${SYSTEM_INSTRUCTION}\nExtract only the structured intent. Use YYYY-MM for harvestMonth.`,
+        systemInstruction: `${SYSTEM_INSTRUCTION}\nExtract only the structured intent. Use YYYY-MM for harvestMonth. Today's date (UTC) is ${now.toISOString().slice(0, 10)}. "This month" is ${currentMonth}. Omit optional fields when absent; never output "null" or "none" as a string.`,
         prompt: `Buyer message: ${message}`,
         schema: INTENT_SCHEMA,
       });
@@ -158,7 +201,19 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
       } catch {
         throw new AiError("Harvest assistant returned an unreadable response.", 502);
       }
-      const parsedIntent = geminiIntentSchema.safeParse(intentRaw);
+      // Guard against string "null" / "none" values from smaller models.
+      const normalizedIntent =
+        intentRaw && typeof intentRaw === "object" && !Array.isArray(intentRaw)
+          ? Object.fromEntries(
+              Object.entries(intentRaw as Record<string, unknown>).map(([key, value]) => [
+                key,
+                typeof value === "string" && /^(null|none|n\/a|-)$/i.test(value.trim())
+                  ? undefined
+                  : value,
+              ]),
+            )
+          : intentRaw;
+      const parsedIntent = geminiIntentSchema.safeParse(normalizedIntent);
       if (!parsedIntent.success) {
         throw new AiError("Harvest assistant could not understand that request.", 422);
       }
@@ -177,7 +232,26 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
         (value) => value.toLowerCase() === (intent.district ?? "").toLowerCase(),
       );
       if (district) filter.district = district;
-      const harvestRange = monthRange(intent.harvestMonth);
+      // "This month" pre-orders legitimately include imminent next-month harvests.
+      const nextMonthDate = new Date();
+      nextMonthDate.setUTCMonth(nextMonthDate.getUTCMonth() + 1);
+      const harvestRange =
+        intent.harvestMonth === currentMonth
+          ? {
+              $gte: new Date(`${currentMonth}-01T00:00:00.000Z`),
+              $lte: new Date(
+                Date.UTC(
+                  nextMonthDate.getUTCFullYear(),
+                  nextMonthDate.getUTCMonth() + 1,
+                  0,
+                  23,
+                  59,
+                  59,
+                  999,
+                ),
+              ),
+            }
+          : monthRange(intent.harvestMonth);
       if (harvestRange) filter.harvestDate = harvestRange;
 
       const docs = await Batch.find(filter)
@@ -216,26 +290,39 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
         };
       }
 
-      // 3. Gemini only ranks/explains the supplied real data.
-      const recommendationText = await generate({
-        systemInstruction: SYSTEM_INSTRUCTION,
-        prompt: `Buyer message: ${message}\nActual batches (JSON): ${JSON.stringify(candidates)}`,
-        schema: RECOMMENDATION_SCHEMA,
-      });
-      let recommendationRaw: unknown;
+      // 3. Gemini ranks/explains only supplied real data. If the provider is
+      // throttled or slow on this second call, fall back to a strictly
+      // database-grounded factual answer instead of failing the whole request.
+      let answer: string;
+      let rankedIds: string[] = [];
       try {
-        recommendationRaw = parseJson(recommendationText);
-      } catch {
-        throw new AiError("Harvest assistant returned an unreadable response.", 502);
-      }
-      const recommendation = geminiRecommendationSchema.safeParse(recommendationRaw);
-      if (!recommendation.success) {
-        throw new AiError("Harvest assistant returned an invalid response.", 502);
+        const recommendationText = await generate({
+          systemInstruction: SYSTEM_INSTRUCTION,
+          prompt: `Buyer message: ${message}\nActual batches (JSON): ${JSON.stringify(candidates)}`,
+          schema: RECOMMENDATION_SCHEMA,
+        });
+        let recommendationRaw: unknown;
+        try {
+          recommendationRaw = parseJson(recommendationText);
+        } catch {
+          throw new AiError("Harvest assistant returned an unreadable response.", 502);
+        }
+        const recommendation = geminiRecommendationSchema.safeParse(recommendationRaw);
+        if (!recommendation.success) {
+          throw new AiError("Harvest assistant returned an invalid response.", 502);
+        }
+        answer = recommendation.data.answer;
+        rankedIds = recommendation.data.rankedIds;
+      } catch (error) {
+        if (!(error instanceof AiError && error.providerFailure)) throw error;
+        console.warn("[AI] using database-grounded ranking fallback");
+        answer = groundedFallbackAnswer(intent, candidates);
+        rankedIds = candidates.map((batch) => batch.id);
       }
 
       const byId = new Map(candidates.map((batch) => [batch.id, batch]));
       const ordered: HarvestBatchResult[] = [];
-      for (const id of recommendation.data.rankedIds) {
+      for (const id of rankedIds) {
         const batch = byId.get(id);
         if (batch && !ordered.includes(batch)) ordered.push(batch);
       }
@@ -243,11 +330,24 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
         if (!ordered.includes(batch)) ordered.push(batch);
       }
 
+      // Final verification: confirm every returned batch is still open with
+      // stock in MongoDB before sending links to the buyer.
+      const live = await Batch.find({
+        _id: { $in: ordered.map((batch) => new Types.ObjectId(batch.id)) },
+        status: "open",
+        availableKg: { $gt: 0 },
+      })
+        .select("_id")
+        .lean()
+        .exec();
+      const liveIds = new Set(live.map((row) => String((row as { _id: unknown })._id)));
+      const verified = ordered.filter((batch) => liveIds.has(batch.id));
+
       return {
-        answer: recommendation.data.answer,
+        answer: verified.length > 0 ? answer : groundedFallbackAnswer(intent, []),
         intent,
-        batches: ordered,
-        meta: { model, matched: ordered.length },
+        batches: verified,
+        meta: { model, matched: verified.length },
       };
     },
   };

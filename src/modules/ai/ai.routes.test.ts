@@ -314,6 +314,34 @@ describe("Gemini failure handling", () => {
   });
 });
 
+describe("Gemini provider resilience", () => {
+  const prompt = "I need 10 kg of mango in Dhaka";
+
+  it("falls back to database-grounded batches when ranking is throttled", async () => {
+    const batch = await createBatch({ title: "Throttled-ranking mango batch" });
+    const quotaError = Object.assign(new Error("429 RESOURCE_EXHAUSTED"), { status: 429 });
+    scripted = [intent(), quotaError];
+    const response = await ask({ message: prompt }, { token: await buyer() });
+    assert.equal(response.status, 200);
+    const body = response.body as { answer: string; batches: Array<{ id: string }> };
+    assert.ok(body.answer.includes("Throttled-ranking mango batch"));
+    assert.ok(body.batches.some((item) => item.id === batch._id.toString()));
+    scripted = [];
+  });
+
+  it("returns 504 when Gemini times out on intent extraction", async () => {
+    const timeoutError = Object.assign(new Error("Gemini request timed out"), {
+      name: "GeminiTimeoutError",
+      status: 504,
+    });
+    scripted = [timeoutError];
+    const response = await ask({ message: prompt }, { token: await buyer() });
+    assert.equal(response.status, 504);
+    assert.equal(response.body?.code, "AI_ERROR");
+    scripted = [];
+  });
+});
+
 describe("AI rate limiting", () => {
   it("limits repeated requests per buyer", async () => {
     let time = 100000;

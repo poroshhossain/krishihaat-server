@@ -112,7 +112,15 @@ export const errorHandler = (
     return;
   }
 
-  console.error(error);
+  if (config.isProduction) {
+    // Never log raw objects/stack traces or connection strings in production.
+    console.error("[API] Unhandled error", {
+      name: error instanceof Error ? error.name : "Error",
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+  } else {
+    console.error(error);
+  }
   res.status(500).json({
     message: config.isProduction
       ? "Internal server error"
