@@ -1,6 +1,6 @@
 import express, { type Application } from "express";
 import cors from "cors";
-import * as helmetModule from "helmet";
+import helmetModule from "helmet";
 import { toNodeHandler } from "better-auth/node";
 import routes from "./routes/index.js";
 import { getAuth } from "./lib/auth.js";
