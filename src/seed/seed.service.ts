@@ -248,8 +248,8 @@ const validateAdminEnv = (): { email: string; password: string } => {
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new Error("SEED_ADMIN_EMAIL must be a valid email address");
   }
-  if (!password || password.length < 12) {
-    throw new Error("SEED_ADMIN_PASSWORD must be at least 12 characters");
+  if (!password || password.length < 10) {
+    throw new Error("SEED_ADMIN_PASSWORD must be at least 10 characters");
   }
   return { email: email.toLowerCase(), password };
 };
@@ -266,7 +266,10 @@ export const runSeed = async (): Promise<Record<string, number>> => {
     );
   }
 
-  const adminId = seedId(`admin:${admin.email}`);
+  // Reuse the existing admin's id when present so no duplicate admin is created.
+  const adminId = existingAdmin
+    ? (existingAdmin as unknown as { _id: { toString(): string } })._id.toString()
+    : seedId(`admin:${admin.email}`);
   await User.updateOne(
     { _id: new mongoose.Types.ObjectId(adminId) },
     {
@@ -284,7 +287,7 @@ export const runSeed = async (): Promise<Record<string, number>> => {
   // Better Auth credential account shape: providerId/accountId/password.
   const passwordHash = await hashPassword(admin.password);
   await mongoose.connection.collection("account").updateOne(
-    { userId: adminId },
+    { userId: new mongoose.Types.ObjectId(adminId), providerId: "credential" },
     {
       $setOnInsert: {
         // BetterAuth stores account.userId as an ObjectId, matching user._id.
@@ -359,6 +362,26 @@ export const runSeed = async (): Promise<Record<string, number>> => {
     ]),
   );
 
+  // Every seeded operator and buyer gets a BetterAuth credential account with
+  // the same seed password, so all dummy users can sign in locally.
+  for (const user of seedUsers) {
+    const userId = seedId(`user:${user.key}`);
+    await mongoose.connection.collection("account").updateOne(
+      { userId: new mongoose.Types.ObjectId(userId), providerId: "credential" },
+      {
+        $setOnInsert: {
+          userId: new mongoose.Types.ObjectId(userId),
+          providerId: "credential",
+          accountId: userId,
+          password: passwordHash,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      { upsert: true },
+    );
+  }
+
   for (const batch of BATCHES) {
     const crop = cropByName(batch.crop);
     if (!crop) throw new Error(`Seed crop missing: ${batch.crop}`);
@@ -373,7 +396,7 @@ export const runSeed = async (): Promise<Record<string, number>> => {
           category: crop.category,
           title: batch.title,
           description: `Seeded batch ${batch.key} from ${crop.name}`,
-          image: "https://example.com/krishihaat-batch.jpg",
+          image: "https://images.unsplash.com/photo-1592982537447-7440770cbfc9?auto=format&fit=crop&w=1200&q=80",
           district: batch.district,
           harvestDate: new Date(Date.now() + batch.harvestOffsetDays * 86400000),
           totalKg: batch.totalKg,
@@ -402,7 +425,7 @@ export const runSeed = async (): Promise<Record<string, number>> => {
           batchId: new mongoose.Types.ObjectId(seedId(`batch:${batch.key}`)),
           batchTitle: batch.title,
           cropName: crop?.name ?? batch.crop,
-          image: "https://example.com/krishihaat-batch.jpg",
+          image: "https://images.unsplash.com/photo-1592982537447-7440770cbfc9?auto=format&fit=crop&w=1200&q=80",
           harvestDate: new Date(Date.now() + batch.harvestOffsetDays * 86400000),
           operatorEmail: batch.operator.email,
           farmName: batch.operator.farmName,
@@ -458,7 +481,7 @@ export const runSeed = async (): Promise<Record<string, number>> => {
           batchId: new mongoose.Types.ObjectId(seedId("batch:batch-1")),
           batchTitle: BATCHES[0].title,
           cropName: CROPS[0].name,
-          image: "https://example.com/krishihaat-batch.jpg",
+          image: "https://images.unsplash.com/photo-1592982537447-7440770cbfc9?auto=format&fit=crop&w=1200&q=80",
           harvestDate: new Date(now.getTime() + BATCHES[0].harvestOffsetDays * 86400000),
           operatorEmail: OPERATORS[0].email,
           farmName: OPERATORS[0].farmName,

@@ -31,6 +31,7 @@
 - Order confirmation uses a conditional `findOneAndUpdate({ status: "pending", paymentStatus: "unpaid" })`.
 - Stock deduction uses a conditional atomic pipeline update requiring `status: open` and `availableKg >= quantityKg`; it can only succeed once.
 - A paid order with insufficient stock becomes `cancelled` with `paymentStatus: refund_pending` (manual refund required) and no deduction.
+- **Reconciliation fallback:** `GET /api/payments/verify/:orderId` retrieves the order's Checkout Session directly from Stripe using the server secret key if the webhook has not yet arrived, and applies the same transactional fulfillment with a `reconcile_<sessionId>` idempotency key. Browser redirects are still never trusted as proof of payment; Stripe's API is authoritative. Configure the webhook endpoint anyway for immediate settlement.
 
 ## Local testing
 

@@ -465,23 +465,63 @@ export const createPaymentService = (
       return { kind: "failed", message: "Payment failed; order remains retryable" };
     },
 
+    /**
+     * Reconciles an unpaid order against Stripe's authoritative Checkout Session.
+     * Used when a webhook is delayed or missed — never trusts the browser.
+     */
+    async reconcileOrder(orderId: string, buyerEmail: string): Promise<void> {
+      const order = await Order.findOne({ _id: orderId, buyerEmail }).exec();
+      if (!order || order.paymentStatus !== "unpaid" || order.status !== "pending") return;
+      const payment = await Payment.findOne({ orderId: order._id }).exec();
+      if (!payment?.checkoutSessionId) return;
+
+      let session: Stripe.Checkout.Session;
+      try {
+        session = await gw().retrieveSession(payment.checkoutSessionId);
+      } catch {
+        return; // Stripe unavailable; webhook or a later verify will settle it.
+      }
+      if (session.mode !== "payment") return;
+
+      const eventId = `reconcile_${session.id}`;
+      if (await StripeEvent.exists({ eventId })) return;
+
+      const dbSession = await mongoose.startSession();
+      try {
+        await dbSession.withTransaction(async () => {
+          await new StripeEvent({ eventId, type: "reconciliation" }).save({ session: dbSession });
+          if (session.payment_status === "paid") {
+            await this.completeCheckout(session, dbSession, eventId);
+          } else if (session.status === "expired") {
+            await this.expireCheckout(session, dbSession, eventId);
+          }
+        });
+      } catch (error) {
+        if (!isDuplicateKey(error)) throw error;
+      } finally {
+        await dbSession.endSession();
+      }
+    },
+
     /** Server-side verification endpoint: database state only. */
     async verifyForBuyer(orderId: string, buyerEmail: string) {
       if (!isObjectId(orderId)) throw new BadRequestError("Invalid order id");
-      const order = await Order.findOne({ _id: orderId, buyerEmail }).populate("batchId").exec();
+      const order = await Order.findOne({ _id: orderId, buyerEmail }).exec();
       if (!order) throw new NotFoundError("Order not found");
+      await this.reconcileOrder(orderId, buyerEmail);
+      const fresh = (await Order.findById(order._id).exec()) ?? order;
       const payment = await Payment.findOne({ orderId: order._id }).exec();
       return {
-        orderId: order._id.toString(),
-        batchId: order.batchId.toString(),
-        status: order.status,
-        paymentStatus: order.paymentStatus,
-        quantityKg: order.quantityKg,
-        totalAmount: order.totalAmount,
+        orderId: fresh._id.toString(),
+        batchId: fresh.batchId.toString(),
+        status: fresh.status,
+        paymentStatus: fresh.paymentStatus,
+        quantityKg: fresh.quantityKg,
+        totalAmount: fresh.totalAmount,
         currency: payment?.currency ?? currency,
-        batchTitle: order.batchTitle,
-        cropName: order.cropName,
-        tranId: order.tranId,
+        batchTitle: fresh.batchTitle,
+        cropName: fresh.cropName,
+        tranId: fresh.tranId,
         checkoutSessionId: payment?.checkoutSessionId,
         paymentIntentId: payment?.paymentIntentId,
         paidAt: payment?.paidAt ?? null,

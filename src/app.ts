@@ -1,6 +1,6 @@
 import express, { type Application } from "express";
 import cors from "cors";
-import helmet from "helmet";
+import helmetModule from "helmet";
 import { toNodeHandler } from "better-auth/node";
 import routes from "./routes/index.js";
 import { getAuth } from "./lib/auth.js";
@@ -13,7 +13,15 @@ const app: Application = express();
 
 // Security and request parsing
 app.disable("x-powered-by");
-app.use(helmet());
+// Helmet's CJS/ESM default export shape differs across TypeScript module
+// resolution modes (notably TS 6 on Vercel); resolve the callable safely.
+type HelmetFactory = () => express.RequestHandler;
+const helmetExport = helmetModule as unknown as {
+  default?: HelmetFactory;
+} & Partial<HelmetFactory>;
+const helmetFactory =
+  typeof helmetExport === "function" ? helmetExport : helmetExport.default;
+app.use(helmetFactory!());
 app.use(cors(corsOptions));
 
 // Better Auth must see the raw request stream, so its handler is mounted

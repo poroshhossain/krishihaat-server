@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyPassword } from "better-auth/crypto";
 import mongoose from "mongoose";
 import { after, before, describe, it } from "node:test";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -56,6 +57,26 @@ describe("idempotent seed", () => {
     assert.ok(account);
     assert.notEqual(account.password, "a-very-long-seed-password");
     assert.ok(String(account.password).length > 10);
+
+    // Exactly one credential account per user, all with the seed password.
+    const credentialAccounts = await mongoose.connection
+      .collection("account")
+      .find({ providerId: "credential" })
+      .toArray();
+    assert.equal(credentialAccounts.length, await User.countDocuments());
+    const accountByUserId = new Map(
+      credentialAccounts.map((entry) => [entry.userId.toString(), entry]),
+    );
+    for (const user of await User.find().select("_id").lean()) {
+      const entry = accountByUserId.get(user._id.toString());
+      assert.ok(entry, `missing credential account for ${user._id}`);
+      assert.ok(
+        await verifyPassword({
+          hash: entry.password,
+          password: "a-very-long-seed-password",
+        }),
+      );
+    }
   });
 
   it("seeded relationships are consistent", async () => {
@@ -118,7 +139,7 @@ describe("idempotent seed", () => {
 
     process.env.SEED_ALLOW = "true";
     process.env.SEED_ADMIN_PASSWORD = "short";
-    await assert.rejects(() => runSeed(), /at least 12 characters/);
+    await assert.rejects(() => runSeed(), /at least 10 characters/);
 
     process.env.SEED_ALLOW = allowed;
     process.env.SEED_ADMIN_PASSWORD = password;
