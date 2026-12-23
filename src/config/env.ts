@@ -100,7 +100,7 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().optional(),
   BACKEND_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-4-hydrogen"),
+  GEMINI_MODEL: z.string().default("gemini-3.1-flash-lite"),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().positive().default(12000),
   AI_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(3600000),

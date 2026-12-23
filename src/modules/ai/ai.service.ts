@@ -186,9 +186,12 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
 
   return {
     async harvestAssistant(message: string): Promise<HarvestAssistantResponse> {
-      // 1. Let Gemini understand the natural-language request.
+      // 1. Let Gemini understand the natural-language request. Provide the
+      // current UTC date explicitly so "this month" resolves against real time.
+      const now = new Date();
+      const currentMonth = now.toISOString().slice(0, 7);
       const intentText = await generate({
-        systemInstruction: `${SYSTEM_INSTRUCTION}\nExtract only the structured intent. Use YYYY-MM for harvestMonth.`,
+        systemInstruction: `${SYSTEM_INSTRUCTION}\nExtract only the structured intent. Use YYYY-MM for harvestMonth. Today's date (UTC) is ${now.toISOString().slice(0, 10)}. "This month" is ${currentMonth}. Omit optional fields when absent; never output "null" or "none" as a string.`,
         prompt: `Buyer message: ${message}`,
         schema: INTENT_SCHEMA,
       });
@@ -198,7 +201,19 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
       } catch {
         throw new AiError("Harvest assistant returned an unreadable response.", 502);
       }
-      const parsedIntent = geminiIntentSchema.safeParse(intentRaw);
+      // Guard against string "null" / "none" values from smaller models.
+      const normalizedIntent =
+        intentRaw && typeof intentRaw === "object" && !Array.isArray(intentRaw)
+          ? Object.fromEntries(
+              Object.entries(intentRaw as Record<string, unknown>).map(([key, value]) => [
+                key,
+                typeof value === "string" && /^(null|none|n\/a|-)$/i.test(value.trim())
+                  ? undefined
+                  : value,
+              ]),
+            )
+          : intentRaw;
+      const parsedIntent = geminiIntentSchema.safeParse(normalizedIntent);
       if (!parsedIntent.success) {
         throw new AiError("Harvest assistant could not understand that request.", 422);
       }
@@ -217,7 +232,26 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
         (value) => value.toLowerCase() === (intent.district ?? "").toLowerCase(),
       );
       if (district) filter.district = district;
-      const harvestRange = monthRange(intent.harvestMonth);
+      // "This month" pre-orders legitimately include imminent next-month harvests.
+      const nextMonthDate = new Date();
+      nextMonthDate.setUTCMonth(nextMonthDate.getUTCMonth() + 1);
+      const harvestRange =
+        intent.harvestMonth === currentMonth
+          ? {
+              $gte: new Date(`${currentMonth}-01T00:00:00.000Z`),
+              $lte: new Date(
+                Date.UTC(
+                  nextMonthDate.getUTCFullYear(),
+                  nextMonthDate.getUTCMonth() + 1,
+                  0,
+                  23,
+                  59,
+                  59,
+                  999,
+                ),
+              ),
+            }
+          : monthRange(intent.harvestMonth);
       if (harvestRange) filter.harvestDate = harvestRange;
 
       const docs = await Batch.find(filter)

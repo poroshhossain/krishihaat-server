@@ -27,7 +27,7 @@ describe("loadConfig", () => {
     assert.ok(config.auth.secret.length >= 32);
     assert.deepEqual(config.auth.algorithms, ["EdDSA"]);
     assert.equal(config.auth.rateLimitMax, 30);
-    assert.equal(config.gemini.model, "gemini-4-hydrogen");
+    assert.equal(config.gemini.model, "gemini-3.1-flash-lite");
     assert.equal(config.gemini.timeoutMs, 12000);
     assert.equal(config.gemini.rateLimitMax, 10);
     assert.equal(config.gemini.rateLimitWindowMs, 3600000);
