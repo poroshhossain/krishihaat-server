@@ -50,6 +50,10 @@ export interface AppConfig {
   mongoUri: string;
   /** Explicit database name shared by Mongoose and the Better Auth adapter. */
   dbName: string;
+  /** Server selection budget for a cold serverless connection. */
+  mongoServerSelectionTimeoutMs: number;
+  /** Upper bound on pooled sockets per serverless instance. */
+  mongoMaxPoolSize: number;
   clientUrl: string;
   corsOrigin: string;
   corsOrigins: string[];
@@ -67,6 +71,8 @@ const envSchema = z.object({
   PORT: z.string().optional(),
   MONGO_URI: z.string({ error: REQUIRED_MONGO_ERROR }).min(1, { error: REQUIRED_MONGO_ERROR }),
   DB_NAME: z.string().default("krishihaat-db"),
+  MONGO_SERVER_SELECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+  MONGO_MAX_POOL_SIZE: z.coerce.number().int().positive().default(10),
   BETTER_AUTH_SECRET: z.string().optional(),
   CORS_ORIGIN: z.string().optional(),
   CORS_ORIGINS: z.string().optional(),
@@ -136,6 +142,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     port,
     mongoUri: parsed.MONGO_URI,
     dbName: parsed.DB_NAME,
+    mongoServerSelectionTimeoutMs: parsed.MONGO_SERVER_SELECTION_TIMEOUT_MS,
+    mongoMaxPoolSize: parsed.MONGO_MAX_POOL_SIZE,
     clientUrl: parsed.CLIENT_URL,
     corsOrigin: corsOrigins[0] ?? parsed.CLIENT_URL,
     corsOrigins: corsOrigins.length > 0 ? corsOrigins : [parsed.CLIENT_URL],

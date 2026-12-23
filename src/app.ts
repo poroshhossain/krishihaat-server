@@ -6,6 +6,7 @@ import routes from "./routes/index.js";
 import { getAuth } from "./lib/auth.js";
 import { paymentController } from "./modules/payment/payment.controller.js";
 import { corsOptions } from "./config/cors.js";
+import { ensureDatabase } from "./middlewares/ensure-database.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
 import { healthHandler } from "./utils/health.js";
 
@@ -24,6 +25,15 @@ const helmetFactory =
 app.use(helmetFactory!());
 app.use(cors(corsOptions));
 
+// Liveness checks do not depend on MongoDB; keep them available during outages.
+app.get("/health", healthHandler);
+app.get("/api/health", healthHandler);
+
+// Every remaining /api request (including Better Auth and the webhook) waits
+// for the shared cached connection. This also covers Vercel serverless, where
+// app.ts is the entry point and server.ts startup never runs.
+app.use("/api", ensureDatabase);
+
 // Better Auth must see the raw request stream, so its handler is mounted
 // before the JSON/urlencoded body parsers and before the REST routers.
 app.all("/api/auth/*splat", (req, res) => toNodeHandler(getAuth())(req, res));
@@ -38,9 +48,6 @@ app.post(
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
-
-// Liveness (both the legacy path and the documented /api/health)
-app.get("/health", healthHandler);
 
 // Feature module routes
 app.use("/api", routes);

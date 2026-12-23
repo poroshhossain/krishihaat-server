@@ -1,14 +1,13 @@
-import mongoose from "mongoose";
-import { config } from "../config/env.js";
+import { connectDatabase, disconnectDatabase } from "../config/database.js";
 import { runSeed } from "./seed.service.js";
 
 const main = async (): Promise<void> => {
-  await mongoose.connect(config.mongoUri, { dbName: config.dbName });
+  await connectDatabase();
   try {
     const summary = await runSeed();
     console.log("Seed complete (existing documents were not modified):", summary);
   } finally {
-    await mongoose.disconnect();
+    await disconnectDatabase();
   }
 };
 
