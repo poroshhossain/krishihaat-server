@@ -10,4 +10,12 @@ const startServer = async (): Promise<void> => {
   });
 };
 
-startServer();
+// Local entry point only; Vercel imports app.ts directly. Startup still warms
+// the same cached connection used by the per-request middleware.
+startServer().catch((error: unknown) => {
+  console.error(
+    "Server startup failed:",
+    error instanceof Error ? error.message : error,
+  );
+  process.exitCode = 1;
+});

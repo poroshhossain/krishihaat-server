@@ -142,10 +142,11 @@ const createAuth = () => {
   });
 };
 
-let instance: ReturnType<typeof createAuth> | null = null;
+/** Cache on globalThis so warm serverless invocations reuse the MongoClient. */
+const authCache = globalThis as typeof globalThis & {
+  __krishihaatAuth?: ReturnType<typeof createAuth>;
+};
 
 /** Returns the process-wide Better Auth instance, creating it on first use. */
-export const getAuth = (): ReturnType<typeof createAuth> => {
-  instance ??= createAuth();
-  return instance;
-};
+export const getAuth = (): ReturnType<typeof createAuth> =>
+  (authCache.__krishihaatAuth ??= createAuth());
