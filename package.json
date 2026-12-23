@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test",
     "seed": "tsx src/seed/seed.ts",
+    "ai:verify-model": "tsx src/modules/ai/verify-model.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
