@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  hasProtectedUserFields,
   normalizeRegistrationRole,
   sanitizeRegistrationData,
   stripProtectedUserFields,
@@ -57,7 +58,13 @@ describe("sanitizeRegistrationData", () => {
   });
 });
 
-describe("stripProtectedUserFields", () => {
+describe("protected update fields", () => {
+  it("detects privileged fields in user updates", () => {
+    assert.equal(hasProtectedUserFields({ role: "admin" }), true);
+    assert.equal(hasProtectedUserFields({ isVerified: true }), true);
+    assert.equal(hasProtectedUserFields({ name: "Updated", phone: "01700000000" }), false);
+  });
+
   it("removes privileged fields from user updates", () => {
     const result = stripProtectedUserFields({
       name: "Updated",

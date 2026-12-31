@@ -174,7 +174,7 @@ Detailed contracts: `docs/API_DOCUMENTATION.md`, `docs/AUTHENTICATION_FLOW.md`, 
    - `GET /api/health` → `200`
    - `GET /api/crops` with `Origin: https://krishihaat-client-iota.vercel.app` → `200` + `Access-Control-Allow-Credentials: true`
    - `GET /api/users/me` without token → `401`
-   - Login via the frontend `/api/auth/sign-in/email` → `200` + `__Secure-better-auth.session_token` scoped to the frontend origin
+   - Login via the frontend `/api/auth/sign-in/email` → `200` + `__Secure-krishihaat.session_token` scoped to the frontend origin
    - Buyer AI request → `200` with real batch IDs/links
    - Stripe sandbox checkout + webhook settlement
 

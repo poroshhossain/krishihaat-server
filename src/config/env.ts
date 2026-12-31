@@ -106,11 +106,6 @@ const envSchema = z.object({
   AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(3600000),
 });
 
-const parseBoolean = (value: string | undefined, fallback: boolean): boolean => {
-  if (!value || value.trim() === "") return fallback;
-  return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
-};
-
 const parsePort = (value: string | undefined, fallback: number): number => {
   if (!value || value.trim() === "") return fallback;
   const parsed = Number(value);

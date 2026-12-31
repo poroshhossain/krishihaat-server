@@ -1,10 +1,15 @@
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
 import { MongoClient } from "mongodb";
 
 import { config } from "../config/env.js";
-import { sanitizeRegistrationData, stripProtectedUserFields } from "../modules/auth/auth.fields.js";
+import {
+  hasProtectedUserFields,
+  sanitizeRegistrationData,
+  stripProtectedUserFields,
+} from "../modules/auth/auth.fields.js";
 import { passwordPolicy } from "../modules/auth/password-policy.js";
 
 /**
@@ -38,20 +43,21 @@ const createAuth = () => {
       transaction: config.isProduction,
     }),
 
-    // Secure cookies are mandatory in production; HTTP development still works.
-    useSecureCookies: config.isProduction,
-    cookiePrefix: "krishihaat",
     trustedOrigins,
-    ...(config.auth.cookieDomain
-      ? {
-          advanced: {
+    // Better Auth 1.7 reads these from `advanced`; top-level keys are ignored.
+    // Secure cookies are mandatory in production; HTTP development still works.
+    advanced: {
+      useSecureCookies: config.isProduction,
+      cookiePrefix: "krishihaat",
+      ...(config.auth.cookieDomain
+        ? {
             crossSubDomainCookies: {
               enabled: true,
               domain: config.auth.cookieDomain,
             },
-          },
-        }
-      : {}),
+          }
+        : {}),
+    },
 
     emailAndPassword: {
       enabled: true,
@@ -82,7 +88,10 @@ const createAuth = () => {
       customRules: {
         "/sign-in/email": { window: 60, max: Math.max(10, Math.floor(config.auth.rateLimitMax / 3)) },
         "/sign-up/email": { window: 60, max: config.auth.rateLimitMax },
-        "/token": { window: 60, max: config.auth.rateLimitMax * 2 },
+        // Read-only session/token calls happen on every page load and refresh;
+        // keep them generous so normal browsing never looks like a logout.
+        "/token": { window: 60, max: config.auth.rateLimitMax * 10 },
+        "/get-session": { window: 60, max: config.auth.rateLimitMax * 10 },
       },
     },
 
@@ -117,9 +126,17 @@ const createAuth = () => {
           before: async (user) => ({ data: sanitizeRegistrationData(user) }),
         },
         update: {
-          // `role` has input: true so signup can request "operator". Every
-          // update-user call must therefore have it stripped here.
-          before: async (user) => ({ data: stripProtectedUserFields(user) }),
+          // `role` has input: true so signup can request "operator". Better Auth
+          // merges `result.data` back into the original payload, so deleting a
+          // key here would NOT prevent the update — reject the request instead.
+          before: async (user) => {
+            if (hasProtectedUserFields(user)) {
+              throw new APIError("FORBIDDEN", {
+                message: "Role and verification status cannot be changed through this endpoint",
+              });
+            }
+            return { data: stripProtectedUserFields(user) };
+          },
         },
       },
     },

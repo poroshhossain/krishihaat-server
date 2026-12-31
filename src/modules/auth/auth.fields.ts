@@ -43,9 +43,17 @@ export const sanitizeRegistrationData = <T extends UnknownRecord>(data: T): T =>
 };
 
 /**
- * Removes privileged fields from any Better Auth `update-user` call. Role and
- * verification changes are only performed by server-side admin operations that
- * bypass this hook (see `admin.service.ts` / seed).
+ * Detects privileged fields in an update payload. Better Auth's `update.before`
+ * hook merges the returned `data` into the original payload, so omitting a key
+ * does NOT remove it — the endpoint must reject the request instead.
+ */
+export const hasProtectedUserFields = (data: UnknownRecord): boolean =>
+  PROTECTED_USER_FIELDS.some((field) => field in data && data[field] !== undefined);
+
+/**
+ * Removes privileged fields from a plain object (defense in depth / unit tests).
+ * Role and verification changes are only performed by server-side admin
+ * operations that bypass Better Auth hooks (see `admin.service.ts` / seed).
  */
 export const stripProtectedUserFields = <T extends UnknownRecord>(data: T): T => {
   const safe = { ...data };
