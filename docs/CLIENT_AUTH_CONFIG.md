@@ -19,19 +19,23 @@
   every `update-user` call, preventing self-promotion/mass assignment.
 - `jwt()` plugin: EdDSA, 15m, issuer/audience = `AUTH_BASE_URL`, payload `{ id, email }`
   (`sub` added by the plugin). JWKS published at `{AUTH_BASE_URL}/api/auth/jwks`.
-- Production cookies: `useSecureCookies`, `cookiePrefix: "krishihaat"`, `trustedOrigins` from
-  `CORS_ORIGINS`, optional `AUTH_COOKIE_DOMAIN` for cross-subdomain deployments.
+- Production cookies: `advanced.useSecureCookies`, `advanced.cookiePrefix: "krishihaat"`,
+  `trustedOrigins` from `CORS_ORIGINS`, optional `AUTH_COOKIE_DOMAIN` for cross-subdomain deployments.
+  Cookie names are `krishihaat.session_token` (HTTP dev) and
+  `__Secure-krishihaat.session_token` (HTTPS production).
 - Rate limits on sign-in/sign-up/token endpoints.
 
 Mounted in `src/app.ts` via `toNodeHandler(auth)` **before** the JSON body parsers.
 
 ## Client implementation
 
-`krishihaat-client/src/lib/auth-client.ts`:
+`krishihaat-client/src/lib/auth-client.ts` uses the Next.js same-origin rewrite
+(`/api/auth/*` → `${NEXT_PUBLIC_AUTH_URL}/api/auth/*`) so the session cookie is
+first-party on the frontend origin:
 
 ```ts
 createAuthClient({
-  baseURL: process.env.NEXT_PUBLIC_AUTH_URL,
+  baseURL: `${window.location.origin}/api/auth`,
   fetchOptions: { credentials: "include" },
   plugins: [jwtClient(), inferAdditionalFields({ user: { /* mirrored schema */ } } as const)],
 });

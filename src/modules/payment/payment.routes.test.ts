@@ -34,7 +34,6 @@ let signToken: (email: string) => Promise<string>;
 let validSignature = true;
 let lastSession: Stripe.Checkout.Session;
 let lastEvent: Stripe.Event;
-let createdSessions = 0;
 
 const session = (overrides: Record<string, unknown> = {}): Stripe.Checkout.Session =>
   ({
@@ -52,7 +51,6 @@ const session = (overrides: Record<string, unknown> = {}): Stripe.Checkout.Sessi
 
 const fakeGateway: StripeGateway = {
   async createCheckoutSession(params) {
-    createdSessions += 1;
     lastSession = session({
       amount_total: params.line_items?.reduce(
         (sum, item) =>

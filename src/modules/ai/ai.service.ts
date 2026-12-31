@@ -294,7 +294,7 @@ export const createAiService = (options: { gemini?: GeminiClient; model?: string
       // throttled or slow on this second call, fall back to a strictly
       // database-grounded factual answer instead of failing the whole request.
       let answer: string;
-      let rankedIds: string[] = [];
+      let rankedIds: string[];
       try {
         const recommendationText = await generate({
           systemInstruction: SYSTEM_INSTRUCTION,
